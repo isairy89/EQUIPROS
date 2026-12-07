@@ -8,6 +8,7 @@ import { createServer as createViteServer } from 'vite';
 import { DatabaseRepository } from './src/db/repository.ts';
 import { seedDatabaseIfNeeded, resetDatabaseToDefault } from './src/db/seed.ts';
 import { authIsConfigured, login, logout, requireAuth, verifySessionToken } from './src/auth.ts';
+import { traducirErrorPostgres } from './src/db/errores.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -446,31 +447,26 @@ async function startServer() {
 
   // Central Error Handler for API
   app.use('/api', (err: any, req: Request, res: Response, _next: NextFunction) => {
-    // Drizzle envuelve el error de Postgres en `cause`.
-    const pg = err?.code ? err : err?.cause?.code ? err.cause : null;
-    if (pg) {
-      const restriccion = pg.constraint ? ` (${pg.constraint})` : '';
-      const mapa: Record<string, [number, string]> = {
-        '23503': [409, 'La operación viola una relación entre registros: el registro está en uso o el relacionado no existe'],
-        '23505': [409, 'Ya existe un registro con ese mismo valor único (código, ficha, RNC, cédula, placa o número)'],
-        '23514': [400, 'Los datos no cumplen una regla de validación'],
-        '23502': [400, 'Falta un dato obligatorio'],
-        '22P02': [400, 'Formato de dato inválido'],
-        '22001': [400, 'Un texto excede la longitud permitida'],
-        '22003': [400, 'Un número excede el rango permitido'],
-      };
-      const m = mapa[pg.code];
-      if (m) {
-        console.warn(`API ${m[0]} on ${req.method} ${req.path}: ${pg.code}${restriccion} ${pg.detail || pg.message}`);
-        res.status(m[0]).json({ error: `${m[1]}${restriccion}.` });
-        return;
-      }
+    const traducido = traducirErrorPostgres(err);
+    if (traducido) {
+      const pg = err?.cause ?? err;
+      console.warn(`API ${traducido.status} on ${req.method} ${req.path}: ${pg.code} ${pg.constraint || ''} ${pg.detail || pg.message}`);
+      res.status(traducido.status).json({ error: traducido.mensaje });
+      return;
+    }
+    // JSON mal formado en el cuerpo de la petición.
+    if (err?.type === 'entity.parse.failed') {
+      res.status(400).json({ error: 'Los datos enviados no tienen un formato válido.' });
+      return;
     }
     const statusCode = err.status || 500;
     if (statusCode < 500) console.warn(`API ${statusCode} on ${req.method} ${req.path}: ${err.message}`);
     else console.error(`API Error on ${req.method} ${req.path}:`, err);
     res.status(statusCode).json({
-      error: statusCode < 500 ? err.message : 'Ocurrió un error interno en la base de datos.',
+      error:
+        statusCode < 500
+          ? err.message
+          : 'Ocurrió un problema en el servidor y no se guardó el cambio. Intente de nuevo en unos segundos.',
     });
   });
 

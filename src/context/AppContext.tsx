@@ -14,19 +14,13 @@ import {
   FullInitialState,
 } from '../types/index.ts';
 import { ApiService, getAuthToken } from '../services/api.ts';
-import {
-  INITIAL_CLIENTES,
-  INITIAL_MINAS,
-  INITIAL_SERVICIOS,
-  INITIAL_PRECIOS_CLIENTE,
-  INITIAL_EMPLEADOS,
-  INITIAL_EQUIPOS,
-  INITIAL_CONDUCES,
-  INITIAL_GASOIL_CONFIG,
-  INITIAL_GASOIL_COMPRAS,
-  INITIAL_GASOIL_DESPACHOS,
-  INITIAL_GASOIL_CONTEOS,
-} from '../db/seed.ts';
+// Estado vacío hasta que llegan los datos reales del servidor (nunca datos de demostración).
+const CONFIG_GASOIL_VACIA: ConfiguracionGasoil = {
+  capacidadTanquePrincipal: 0,
+  nivelActual: 0,
+  alertaNivelMinimo: 0,
+  precioPorGalonDefecto: 0,
+};
 
 export type ViewType =
   | 'dashboard'
@@ -129,17 +123,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   // State entities
-  const [clientes, setClientes] = useState<Cliente[]>(INITIAL_CLIENTES);
-  const [minas, setMinas] = useState<Mina[]>(INITIAL_MINAS);
-  const [servicios, setServicios] = useState<Servicio[]>(INITIAL_SERVICIOS);
-  const [preciosCliente, setPreciosCliente] = useState<PrecioCliente[]>(INITIAL_PRECIOS_CLIENTE);
-  const [empleados, setEmpleados] = useState<Empleado[]>(INITIAL_EMPLEADOS);
-  const [equipos, setEquipos] = useState<EquipoVehiculo[]>(INITIAL_EQUIPOS);
-  const [conduces, setConduces] = useState<Conduce[]>(INITIAL_CONDUCES);
-  const [gasoilConfig, setGasoilConfig] = useState<ConfiguracionGasoil>(INITIAL_GASOIL_CONFIG);
-  const [gasoilCompras, setGasoilCompras] = useState<CompraGasoil[]>(INITIAL_GASOIL_COMPRAS);
-  const [gasoilDespachos, setGasoilDespachos] = useState<DespachoGasoil[]>(INITIAL_GASOIL_DESPACHOS);
-  const [gasoilConteos, setGasoilConteos] = useState<ConteoGasoil[]>(INITIAL_GASOIL_CONTEOS);
+  const [clientes, setClientes] = useState<Cliente[]>([]);
+  const [minas, setMinas] = useState<Mina[]>([]);
+  const [servicios, setServicios] = useState<Servicio[]>([]);
+  const [preciosCliente, setPreciosCliente] = useState<PrecioCliente[]>([]);
+  const [empleados, setEmpleados] = useState<Empleado[]>([]);
+  const [equipos, setEquipos] = useState<EquipoVehiculo[]>([]);
+  const [conduces, setConduces] = useState<Conduce[]>([]);
+  const [gasoilConfig, setGasoilConfig] = useState<ConfiguracionGasoil>(CONFIG_GASOIL_VACIA);
+  const [gasoilCompras, setGasoilCompras] = useState<CompraGasoil[]>([]);
+  const [gasoilDespachos, setGasoilDespachos] = useState<DespachoGasoil[]>([]);
+  const [gasoilConteos, setGasoilConteos] = useState<ConteoGasoil[]>([]);
 
   const showToast = (message: string, type: Toast['type'] = 'info') => {
     const id = Math.random().toString(36).substring(2);
@@ -177,7 +171,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       if (err?.message && (err.message.includes('Autenticación requerida') || err.message.includes('401'))) {
         setIsLoggedIn(false);
       } else {
-        console.warn('Usando datos locales o de reserva:', err?.message || err);
+        showToast('No se pudieron cargar los datos: ' + (err?.message || 'error de conexión'), 'error');
       }
     } finally {
       setIsLoading(false);
@@ -458,9 +452,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const updateEstadoFacturacion = async (id: string, estado: 'Pendiente' | 'Facturado' | 'Anulado' | 'Proforma'): Promise<void> => {
     try {
       await ApiService.updateEstadoFacturacion(id, estado);
-      setConduces((prev) =>
-        prev.map((c) => (c.id === id ? { ...c, estadoFacturacion: estado } : c))
-      );
+      // Se relee la lista para traer también la fecha de facturación que asigna el servidor.
+      try {
+        setConduces(await ApiService.getConduces());
+      } catch {
+        setConduces((prev) => prev.map((c) => (c.id === id ? { ...c, estadoFacturacion: estado } : c)));
+      }
       showToast(`Estado actualizado a: ${estado}`, 'success');
     } catch (err: any) {
       showToast('Error al actualizar facturación: ' + err.message, 'error');
@@ -490,14 +487,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
   };
 
+  // El nivel del tanque lo calcula el servidor dentro de una transacción; aquí solo se vuelve a leer.
+  const refrescarTanque = async () => {
+    try {
+      setGasoilConfig(await ApiService.getGasoilConfig());
+    } catch {
+      // Se actualizará con la siguiente sincronización.
+    }
+  };
+
   const saveGasoilCompra = async (compra: Partial<CompraGasoil>): Promise<CompraGasoil> => {
     try {
       const saved = await ApiService.saveGasoilCompra(compra);
       setGasoilCompras((prev) => [saved, ...prev]);
-      setGasoilConfig((prev) => ({
-        ...prev,
-        nivelActual: Math.min(prev.capacidadTanquePrincipal, prev.nivelActual + Number(saved.galones)),
-      }));
+      await refrescarTanque();
       showToast(`Entrada de ${saved.galones} galones registrada`, 'success');
       return saved;
     } catch (err: any) {
@@ -510,6 +513,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     try {
       await ApiService.deleteGasoilCompra(id);
       setGasoilCompras((prev) => prev.filter((c) => c.id !== id));
+      await refrescarTanque();
       showToast('Registro de compra eliminado', 'info');
     } catch (err: any) {
       showToast('Error al eliminar compra: ' + err.message, 'error');
@@ -521,10 +525,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     try {
       const saved = await ApiService.saveGasoilDespacho(despacho);
       setGasoilDespachos((prev) => [saved, ...prev]);
-      setGasoilConfig((prev) => ({
-        ...prev,
-        nivelActual: Math.max(0, prev.nivelActual - Number(saved.galones)),
-      }));
+      await refrescarTanque();
       showToast(`Despacho de ${saved.galones} galones a ${saved.equipoFicha} registrado`, 'success');
       return saved;
     } catch (err: any) {
@@ -537,6 +538,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     try {
       await ApiService.deleteGasoilDespacho(id);
       setGasoilDespachos((prev) => prev.filter((d) => d.id !== id));
+      await refrescarTanque();
       showToast('Despacho eliminado', 'info');
     } catch (err: any) {
       showToast('Error al eliminar despacho: ' + err.message, 'error');
@@ -548,6 +550,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     try {
       const saved = await ApiService.saveGasoilConteo(conteo);
       setGasoilConteos((prev) => [saved, ...prev]);
+      await refrescarTanque();
       showToast('Registro de varillada / control físico guardado', 'success');
       return saved;
     } catch (err: any) {
@@ -574,19 +577,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       applyFullState(res);
       showToast('Sistema restablecido a los valores iniciales', 'success');
     } catch (err: any) {
-      // Fallback in memory
-      setClientes(INITIAL_CLIENTES);
-      setMinas(INITIAL_MINAS);
-      setServicios(INITIAL_SERVICIOS);
-      setPreciosCliente(INITIAL_PRECIOS_CLIENTE);
-      setEmpleados(INITIAL_EMPLEADOS);
-      setEquipos(INITIAL_EQUIPOS);
-      setConduces(INITIAL_CONDUCES);
-      setGasoilConfig(INITIAL_GASOIL_CONFIG);
-      setGasoilCompras(INITIAL_GASOIL_COMPRAS);
-      setGasoilDespachos(INITIAL_GASOIL_DESPACHOS);
-      setGasoilConteos(INITIAL_GASOIL_CONTEOS);
-      showToast('Datos de demostración restablecidos en memoria', 'info');
+      // Antes se cargaban datos de demostración en pantalla, lo que hacía creer que eran reales.
+      showToast('No se pudo restablecer: ' + err.message, 'error');
     } finally {
       setIsLoading(false);
     }

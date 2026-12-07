@@ -1,7 +1,7 @@
 import React from 'react';
 import { Conduce } from '../types/index.ts';
 import { Modal } from './Modal.tsx';
-import { formatDate, formatCurrency, formatNumber } from '../utils/formatters.ts';
+import { formatDate, formatCurrency, formatNumber, formatRnc } from '../utils/formatters.ts';
 import { exportSingleConducePDF } from '../utils/pdfExport.ts';
 import { Printer, Download, CheckCircle2, XCircle } from 'lucide-react';
 
@@ -93,7 +93,7 @@ export const ConducePrintModal: React.FC<ConducePrintModalProps> = ({
               <p className="font-bold text-slate-900 text-sm mt-0.5">{conduce.clienteNombre}</p>
               {conduce.rnc && (
                 <p className="text-slate-600 mt-1">
-                  <span className="font-medium text-slate-500">RNC / Cédula:</span> {conduce.rnc}
+                  <span className="font-medium text-slate-500">RNC / Cédula:</span> {formatRnc(conduce.rnc)}
                 </p>
               )}
             </div>

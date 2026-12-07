@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Conduce, Cliente, Empleado, DespachoGasoil, Equipo } from '../types/index.ts';
-import { formatCurrency, formatDate, formatNumber } from './formatters.ts';
+import { formatCurrency, formatDate, formatNumber, formatRnc } from './formatters.ts';
 
 // 1. Export single Conduce (Receipt / Proof of Delivery)
 export function exportSingleConducePDF(conduce: Conduce) {
@@ -917,7 +917,7 @@ export function exportFacturaProformaPDF(cliente: Cliente, conducesCliente: Cond
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(15, 23, 42);
   doc.text(cliente.nombre, 18, 52.5);
-  doc.text(cliente.rnc || 'N/D', 106, 52.5);
+  doc.text(formatRnc(cliente.rnc) || 'N/D', 106, 52.5);
 
   doc.setFontSize(7.5);
   doc.setFont('helvetica', 'normal');

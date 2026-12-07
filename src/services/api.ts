@@ -38,18 +38,30 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const response = await fetch(endpoint, {
-    ...options,
-    headers,
-  });
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      ...options,
+      headers,
+    });
+  } catch {
+    throw new Error(
+      'No hay conexión con el servidor. Revise su internet; si el sistema estuvo sin uso, espere 30–60 segundos mientras despierta e intente de nuevo.',
+    );
+  }
 
   if (!response.ok) {
-    let errMsg = `Error ${response.status}: ${response.statusText}`;
+    let errMsg =
+      response.status >= 500
+        ? 'El servidor no respondió correctamente (puede estar despertando). Espere unos segundos e intente de nuevo.'
+        : response.status === 404
+          ? 'La acción solicitada no existe en el servidor. Recargue la página.'
+          : 'No se pudo completar la acción. Revise los datos e intente de nuevo.';
     try {
       const json = await response.json();
       if (json.error) errMsg = json.error;
     } catch {
-      // ignore
+      // Respuesta sin JSON (p. ej. página de error del proveedor): se mantiene el mensaje amigable.
     }
 
     if (response.status === 401 && endpoint !== '/api/auth/login') {

@@ -53,3 +53,12 @@ export function getCurrentTimeString(): string {
   const minutes = String(d.getMinutes()).padStart(2, '0');
   return `${hours}:${minutes}`;
 }
+
+/** Muestra el RNC (9 dígitos) como 1-31-45678-9 y la cédula (11) como 001-1234567-8. */
+export function formatRnc(valor?: string | null): string {
+  if (!valor) return '';
+  const d = valor.replace(/\D/g, '');
+  if (d.length === 9) return `${d.slice(0, 1)}-${d.slice(1, 3)}-${d.slice(3, 8)}-${d.slice(8)}`;
+  if (d.length === 11) return `${d.slice(0, 3)}-${d.slice(3, 10)}-${d.slice(10)}`;
+  return valor;
+}

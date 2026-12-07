@@ -54,9 +54,9 @@ export const EquiposView: React.FC = () => {
     setMarca(eq.marca || '');
     setModelo(eq.modelo || '');
     setPlaca(eq.placa || '');
-    setCapacidadM3(eq.capacidadM3 || 8);
+    setCapacidadM3(eq.capacidadM3 ?? 8);
     setEstado(eq.estado || 'Operativo');
-    setRendimientoEstimado(eq.rendimientoEstimado || 2.5);
+    setRendimientoEstimado(eq.rendimientoEstimado ?? 2.5);
     setIsModalOpen(true);
   };
 
@@ -68,7 +68,8 @@ export const EquiposView: React.FC = () => {
     }
     await saveEquipo({
       id: editingEquipo ? editingEquipo.id : undefined,
-      codigo: codigo || ficha,
+      // El formulario no pide código: si no hay, el servidor genera uno (la ficha puede ser más larga que un código).
+      codigo: codigo || undefined,
       ficha,
       tipo,
       marca,

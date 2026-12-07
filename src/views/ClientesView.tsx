@@ -16,7 +16,7 @@ import {
   FileText,
   DollarSign,
 } from 'lucide-react';
-import { formatCurrency, formatNumber } from '../utils/formatters.ts';
+import { formatCurrency, formatNumber, formatRnc } from '../utils/formatters.ts';
 
 export const ClientesView: React.FC = () => {
   const {
@@ -188,7 +188,7 @@ export const ClientesView: React.FC = () => {
                     </h3>
                     <div className="flex items-center gap-2 mt-1">
                       <span className="text-xs font-mono text-amber-400 font-semibold">
-                        RNC: {client.rnc}
+                        RNC: {formatRnc(client.rnc)}
                       </span>
                       <span
                         className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${

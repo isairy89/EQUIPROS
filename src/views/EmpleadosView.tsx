@@ -13,7 +13,7 @@ import {
   Truck,
   FileText,
 } from 'lucide-react';
-import { formatCurrency, formatNumber } from '../utils/formatters.ts';
+import { formatCurrency, formatNumber, formatRnc } from '../utils/formatters.ts';
 
 export const EmpleadosView: React.FC = () => {
   const { empleados, saveEmpleado, deleteEmpleado, conduces } = useApp();
@@ -166,7 +166,7 @@ export const EmpleadosView: React.FC = () => {
                 <div className="space-y-1 text-xs text-slate-400 mt-3 pt-2 border-t border-slate-800/80">
                   {emp.cedula && (
                     <p>
-                      <span className="text-slate-500">Cédula:</span> {emp.cedula}
+                      <span className="text-slate-500">Cédula:</span> {formatRnc(emp.cedula)}
                     </p>
                   )}
                   {emp.telefono && (

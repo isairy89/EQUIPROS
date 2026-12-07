@@ -14,7 +14,7 @@ import {
   Clock,
   ArrowLeft,
 } from 'lucide-react';
-import { formatCurrency, formatNumber, formatDate, getTodayString, getCurrentTimeString } from '../utils/formatters.ts';
+import { formatCurrency, formatNumber, formatDate, getTodayString, getCurrentTimeString, formatRnc } from '../utils/formatters.ts';
 import { exportSingleConducePDF, exportConducesListPDF } from '../utils/pdfExport.ts';
 import { exportConducesToExcel } from '../utils/excelExport.ts';
 
@@ -834,7 +834,7 @@ export const ConducesView: React.FC<ConducesViewProps> = ({
                   <option value="">-- Seleccionar Cliente --</option>
                   {clientes.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.nombre} {c.rnc ? `(RNC: ${c.rnc})` : ''}
+                      {c.nombre} {c.rnc ? `(RNC: ${formatRnc(c.rnc)})` : ''}
                     </option>
                   ))}
                 </select>

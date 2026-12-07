@@ -22,6 +22,7 @@ import {
   formatNumber,
   formatDate,
   getTodayString,
+  formatRnc,
 } from '../utils/formatters.ts';
 import {
   exportConducesListPDF,
@@ -891,7 +892,7 @@ export const ReportesView: React.FC = () => {
                     <td className="py-3.5 px-4 font-bold text-slate-100">
                       {r.cliente.nombre}
                       <div className="text-[10px] text-slate-400 font-mono font-normal">
-                        RNC: {r.cliente.rnc}
+                        RNC: {formatRnc(r.cliente.rnc)}
                       </div>
                     </td>
                     <td

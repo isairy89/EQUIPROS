@@ -86,6 +86,36 @@ function soloDigitos(v: string | null | undefined): string | null | undefined {
   return d === '' ? null : d;
 }
 
+/** Número tolerante: acepta '128,450 km' o '3410 h' y devuelve 128450 / 3410. */
+function numLibre(v: unknown): number | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === null || v === '') return null;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  const limpio = String(v).replace(/,/g, '').replace(/[^0-9.]/g, '');
+  if (limpio === '') return null;
+  const n = Number(limpio);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Valida longitudes máximas con el nombre del campo tal como lo ve el usuario. */
+function largos(campos: Array<[string, string | null | undefined, number]>): void {
+  for (const [nombre, valor, max] of campos) {
+    if (valor && valor.length > max) {
+      throw new ValidationError(`${nombre} es demasiado largo: máximo ${max} caracteres (tiene ${valor.length}).`);
+    }
+  }
+}
+
+/** El formulario envía `activo` (casilla); la base guarda `estado`. */
+function estadoDesdeForm(estado: string | undefined | null, activo: boolean | undefined): 'Activo' | 'Inactivo' | undefined {
+  // El interruptor «activo» del formulario manda sobre un estado viejo que venga en el objeto.
+  if (activo === true || activo === false) return activo ? 'Activo' : 'Inactivo';
+  if (estado === 'Activo' || estado === 'Inactivo') return estado;
+  return undefined;
+}
+
+const conActivo = <T extends { estado?: string | null }>(r: T) => ({ ...(r as any), activo: r.estado !== 'Inactivo' });
+
 /** RNC (9 dígitos) o cédula (11 dígitos), con mensaje que dice qué se escribió. */
 function validarRnc(d: string | null | undefined, campo: string): void {
   if (!d) return;
@@ -136,7 +166,12 @@ function requerido<T>(v: T | null | undefined, mensaje: string): T {
 const fechaISO = (d: Date | null | undefined) => (d ? d.toISOString().split('T')[0] : undefined);
 
 function mapCliente(r: typeof schema.clientes.$inferSelect): Cliente {
-  return { ...(r as any), fechaCreacion: fechaISO(r.createdAt) };
+  return { ...conActivo(r), fechaCreacion: fechaISO(r.createdAt) };
+}
+
+function mapEquipo(r: typeof schema.equipos.$inferSelect): EquipoVehiculo {
+  // El formulario llama "rendimiento estimado" a lo que la base guarda como consumo promedio.
+  return { ...(r as any), rendimientoEstimado: r.consumoPromedioGasoil ?? undefined };
 }
 
 function mapConduce(r: typeof schema.conduces.$inferSelect): Conduce {
@@ -305,10 +340,17 @@ export const DatabaseRepository = {
       email: opt(cliente.email?.trim()),
       direccion: opt(cliente.direccion),
       contacto: opt(cliente.contacto),
-      estado: opt(cliente.estado),
+      estado: estadoDesdeForm(cliente.estado, cliente.activo),
     };
     validarRnc(datos.rnc, 'RNC/cédula');
     validarEmail(datos.email);
+    largos([
+      ['El nombre del cliente', datos.nombre, 150],
+      ['El teléfono', datos.telefono, 20],
+      ['El correo', datos.email, 254],
+      ['La dirección', datos.direccion, 255],
+      ['El contacto', datos.contacto, 120],
+    ]);
     if (cliente.id) {
       const [updated] = await db
         .update(schema.clientes)
@@ -353,8 +395,14 @@ export const DatabaseRepository = {
       ubicacion: opt(mina.ubicacion),
       contacto: opt(mina.contacto),
       telefono: opt(mina.telefono),
-      estado: opt(mina.estado),
+      estado: estadoDesdeForm(mina.estado, undefined),
     };
+    largos([
+      ['El nombre de la mina', datos.nombre, 120],
+      ['La ubicación', datos.ubicacion, 255],
+      ['El contacto', datos.contacto, 120],
+      ['El teléfono', datos.telefono, 20],
+    ]);
     if (mina.id) {
       const [updated] = await db
         .update(schema.minas)
@@ -387,7 +435,7 @@ export const DatabaseRepository = {
     return (await db
       .select()
       .from(schema.servicios)
-      .where(isNull(schema.servicios.deletedAt))) as unknown as Servicio[];
+      .where(isNull(schema.servicios.deletedAt))).map(conActivo) as Servicio[];
   },
 
   async saveServicio(servicio: Partial<Servicio>): Promise<Servicio> {
@@ -397,8 +445,16 @@ export const DatabaseRepository = {
       unidadMedida: opt(servicio.unidadMedida),
       precioBase: optNum(servicio.precioBase),
       categoria: opt(servicio.categoria),
-      estado: opt(servicio.estado),
+      estado: estadoDesdeForm(servicio.estado, servicio.activo),
     };
+    largos([
+      ['El código del servicio', datos.codigo, 20],
+      ['La descripción', datos.descripcion, 200],
+      ['La categoría', datos.categoria, 60],
+    ]);
+    if (datos.precioBase !== undefined && datos.precioBase !== null && datos.precioBase < 0) {
+      throw new ValidationError('El precio base no puede ser negativo.');
+    }
     if (servicio.id) {
       const [updated] = await db
         .update(schema.servicios)
@@ -412,7 +468,7 @@ export const DatabaseRepository = {
         })
         .where(and(eq(schema.servicios.id, servicio.id), isNull(schema.servicios.deletedAt)))
         .returning();
-      if (updated) return updated as unknown as Servicio;
+      if (updated) return conActivo(updated) as Servicio;
     }
     const [created] = await db
       .insert(schema.servicios)
@@ -426,7 +482,7 @@ export const DatabaseRepository = {
         estado: datos.estado ?? 'Activo',
       })
       .returning();
-    return created as unknown as Servicio;
+    return conActivo(created) as Servicio;
   },
 
   async deleteServicio(id: string): Promise<boolean> {
@@ -494,7 +550,7 @@ export const DatabaseRepository = {
     return (await db
       .select()
       .from(schema.empleados)
-      .where(isNull(schema.empleados.deletedAt))) as unknown as Empleado[];
+      .where(isNull(schema.empleados.deletedAt))).map(conActivo) as Empleado[];
   },
 
   async saveEmpleado(empleado: Partial<Empleado>): Promise<Empleado> {
@@ -508,9 +564,23 @@ export const DatabaseRepository = {
       pagoPorViaje: optNum(empleado.pagoPorViaje),
       pagoPorMetro: optNum(empleado.pagoPorMetro),
       pagoPorHora: optNum(empleado.pagoPorHora),
-      estado: opt(empleado.estado),
+      estado: estadoDesdeForm(empleado.estado, empleado.activo),
     };
     validarCedula(datos.cedula);
+    largos([
+      ['El código del empleado', datos.codigo, 20],
+      ['El nombre del empleado', datos.nombre, 150],
+      ['El teléfono', datos.telefono, 20],
+      ['El cargo', datos.cargo, 60],
+    ]);
+    for (const [campo, v] of [
+      ['El salario base', datos.salarioBase],
+      ['El pago por viaje', datos.pagoPorViaje],
+      ['El pago por metro', datos.pagoPorMetro],
+      ['El pago por hora', datos.pagoPorHora],
+    ] as const) {
+      if (typeof v === 'number' && v < 0) throw new ValidationError(`${campo} no puede ser negativo.`);
+    }
     if (empleado.id) {
       const [updated] = await db
         .update(schema.empleados)
@@ -527,7 +597,7 @@ export const DatabaseRepository = {
         })
         .where(and(eq(schema.empleados.id, empleado.id), isNull(schema.empleados.deletedAt)))
         .returning();
-      if (updated) return updated as unknown as Empleado;
+      if (updated) return conActivo(updated) as Empleado;
     }
     const [created] = await db
       .insert(schema.empleados)
@@ -545,7 +615,7 @@ export const DatabaseRepository = {
         estado: datos.estado ?? 'Activo',
       })
       .returning();
-    return created as unknown as Empleado;
+    return conActivo(created) as Empleado;
   },
 
   async deleteEmpleado(id: string): Promise<boolean> {
@@ -559,7 +629,7 @@ export const DatabaseRepository = {
     return (await db
       .select()
       .from(schema.equipos)
-      .where(isNull(schema.equipos.deletedAt))) as unknown as EquipoVehiculo[];
+      .where(isNull(schema.equipos.deletedAt))).map(mapEquipo);
   },
 
   async saveEquipoVehiculo(equipo: Partial<EquipoVehiculo>): Promise<EquipoVehiculo> {
@@ -572,11 +642,30 @@ export const DatabaseRepository = {
       placa: opt(equipo.placa?.trim().toUpperCase()),
       ano: optNum(equipo.ano),
       capacidadM3: optNum(equipo.capacidadM3),
-      consumoPromedioGasoil: optNum(equipo.consumoPromedioGasoil),
+      consumoPromedioGasoil: optNum(equipo.consumoPromedioGasoil ?? equipo.rendimientoEstimado),
       ultimoHorometro: optNum(equipo.ultimoHorometro),
       ultimoOdometro: optNum(equipo.ultimoOdometro),
       estado: estadoEquipo(equipo.estado),
     };
+    largos([
+      ['El código del equipo', datos.codigo, 20],
+      ['La ficha', datos.ficha, 80],
+      ['El tipo de equipo', datos.tipo, 60],
+      ['La marca', datos.marca, 60],
+      ['El modelo', datos.modelo, 60],
+      ['La placa', datos.placa, 10],
+    ]);
+    if (datos.ano !== undefined && datos.ano !== null && (datos.ano < 1950 || datos.ano > 2100)) {
+      throw new ValidationError('El año del equipo debe estar entre 1950 y 2100.');
+    }
+    for (const [campo, v] of [
+      ['La capacidad (m³)', datos.capacidadM3],
+      ['El rendimiento/consumo', datos.consumoPromedioGasoil],
+      ['El horómetro', datos.ultimoHorometro],
+      ['El odómetro', datos.ultimoOdometro],
+    ] as const) {
+      if (typeof v === 'number' && v < 0) throw new ValidationError(`${campo} no puede ser negativo.`);
+    }
     if (equipo.id) {
       const [updated] = await db
         .update(schema.equipos)
@@ -588,7 +677,7 @@ export const DatabaseRepository = {
         })
         .where(and(eq(schema.equipos.id, equipo.id), isNull(schema.equipos.deletedAt)))
         .returning();
-      if (updated) return updated as unknown as EquipoVehiculo;
+      if (updated) return mapEquipo(updated);
     }
     const codigo = datos.codigo ?? codigoAuto('EQ');
     const [created] = await db
@@ -609,7 +698,7 @@ export const DatabaseRepository = {
         estado: datos.estado ?? 'Operativo',
       })
       .returning();
-    return created as unknown as EquipoVehiculo;
+    return mapEquipo(created);
   },
 
   async deleteEquipoVehiculo(id: string): Promise<boolean> {
@@ -699,8 +788,8 @@ export const DatabaseRepository = {
       horaInicio: val(conduce.horaInicio),
       horaFin: val(conduce.horaFin),
       horasTrabajadas: optNum(conduce.horasTrabajadas) ?? null,
-      horometroInicial: optNum(conduce.horometroInicial) ?? null,
-      horometroFinal: optNum(conduce.horometroFinal) ?? null,
+      horometroInicial: numLibre(conduce.horometroInicial) ?? null,
+      horometroFinal: numLibre(conduce.horometroFinal) ?? null,
       viajes: conduce.viajes !== undefined && conduce.viajes !== null ? Math.round(Number(conduce.viajes)) : null,
       capacidadCamion: capacidad ?? null,
       sellado: conduce.sellado ?? true,
@@ -709,10 +798,35 @@ export const DatabaseRepository = {
       fechaFacturacion: val(conduce.fechaFacturacion),
       comentarios: val(conduce.comentarios),
     };
-    if (valores.estadoFacturacion === 'Facturado' && !valores.fechaFacturacion) valores.fechaFacturacion = hoy();
+    if (!['Pendiente', 'Proforma', 'Facturado', 'Anulado'].includes(valores.estadoFacturacion)) {
+      throw new ValidationError('Estado de facturación inválido.');
+    }
+    if (valores.estadoFacturacion === 'Facturado') {
+      if (!valores.numeroFactura) {
+        throw new ValidationError('Para guardar el conduce como Facturado escriba el número de factura.');
+      }
+      if (!valores.fechaFacturacion) valores.fechaFacturacion = hoy() < valores.fecha ? valores.fecha : hoy();
+    }
+    if (valores.fechaFacturacion && valores.fechaFacturacion < valores.fecha) {
+      throw new ValidationError('La fecha de facturación no puede ser anterior a la fecha del conduce.');
+    }
+    if (
+      valores.horometroInicial !== null &&
+      valores.horometroFinal !== null &&
+      valores.horometroFinal < valores.horometroInicial
+    ) {
+      throw new ValidationError('El horómetro final no puede ser menor que el horómetro inicial.');
+    }
+    if (valores.precioUnitario < 0) throw new ValidationError('El precio unitario no puede ser negativo.');
 
     // El número lo genera la base (secuencia). Solo se envía si el usuario escribió uno manual.
     const numeroManual = opt(conduce.numeroConduce?.trim());
+    largos([
+      ['El número de conduce', numeroManual, 20],
+      ['La obra / proyecto', valores.obra, 200],
+      ['El número de factura', valores.numeroFactura, 30],
+      ['Los comentarios', valores.comentarios, 1000],
+    ]);
 
     if (existente) {
       const [updated] = await db
@@ -822,6 +936,13 @@ export const DatabaseRepository = {
     const galones = Number(compra.galones);
     if (!Number.isFinite(galones) || galones <= 0) throw new ValidationError('Los galones comprados deben ser mayores que cero.');
     const nombreProveedor = (compra.proveedor || '').trim() || 'Distribuidora';
+    largos([
+      ['El nombre del proveedor', nombreProveedor, 150],
+      ['El número de factura', compra.numeroFactura?.trim(), 30],
+      ['Recibido por', compra.recibidoPor, 150],
+      ['Las notas', compra.notas, 500],
+    ]);
+    if (Number(compra.precioPorGalon) < 0) throw new ValidationError('El precio por galón no puede ser negativo.');
 
     const creada = await db.transaction(async (tx) => {
       const [config] = await tx.select().from(schema.gasoilConfig).where(eq(schema.gasoilConfig.id, CONFIG_ID));
@@ -885,6 +1006,11 @@ export const DatabaseRepository = {
     const galones = Number(despacho.galones);
     if (!Number.isFinite(galones) || galones <= 0) throw new ValidationError('Los galones despachados deben ser mayores que cero.');
     const equipoId = requerido(opt(despacho.equipoId), 'Seleccione el equipo al que se despacha gasoil.');
+    largos([['Las notas', despacho.notas, 500]]);
+    const horometro = numLibre(despacho.horometroKm);
+    if (despacho.horometroKm && horometro === null) {
+      throw new ValidationError('El horómetro/kilometraje debe ser un número (ej. 128450).');
+    }
     const equipo = await buscarActivo(schema.equipos, equipoId);
     if (!equipo) throw new ValidationError('El equipo seleccionado no existe o fue eliminado.');
     const empleadoId = val(despacho.empleadoId);
@@ -906,7 +1032,7 @@ export const DatabaseRepository = {
           equipoFicha: equipo.ficha,
           empleadoNombre: empleado?.nombre ?? val(despacho.empleadoNombre),
           galones,
-          horometroKm: optNum(despacho.horometroKm) ?? null,
+          horometroKm: numLibre(despacho.horometroKm) ?? null,
           notas: val(despacho.notas),
         })
         .returning();
@@ -938,12 +1064,19 @@ export const DatabaseRepository = {
 
   async saveConteoGasoil(conteo: Partial<ConteoGasoil>): Promise<ConteoGasoil> {
     const galonesMedidos = Number(conteo.galonesMedidos);
-    if (!Number.isFinite(galonesMedidos) || galonesMedidos < 0) throw new ValidationError('Indique los galones medidos.');
+    if (conteo.galonesMedidos === undefined || conteo.galonesMedidos === null || String(conteo.galonesMedidos).trim() === '' || !Number.isFinite(galonesMedidos) || galonesMedidos < 0) {
+      throw new ValidationError('Indique los galones medidos en el tanque (0 o más).');
+    }
+    largos([
+      ['El responsable', conteo.responsable, 150],
+      ['La observación', conteo.observacion ?? conteo.notas, 500],
+    ]);
 
     const creado = await db.transaction(async (tx) => {
       // Bloquea el tanque, toma el nivel del sistema y lo fija a la medición física (fuente de verdad).
       const nivelSistema = await ajustarNivel(tx, { fijar: galonesMedidos });
-      const galonesSistema = optNum(conteo.galonesSistema) ?? nivelSistema ?? 0;
+      // El nivel del sistema se toma de la fila bloqueada, no de lo que muestra la pantalla (puede estar desactualizado).
+      const galonesSistema = nivelSistema ?? optNum(conteo.galonesSistema) ?? 0;
       const [row] = await tx
         .insert(schema.gasoilConteos)
         .values({
