@@ -101,7 +101,7 @@ function numLibre(v: unknown): number | null | undefined {
 function largos(campos: Array<[string, string | null | undefined, number]>): void {
   for (const [nombre, valor, max] of campos) {
     if (valor && valor.length > max) {
-      throw new ValidationError(`El campo «${nombre}» admite máximo ${max} caracteres y tiene ${valor.length}. Acórtelo.`);
+      throw new ValidationError(`El campo «${nombre.replace(/^(el|la|los|las) /i, "")}» admite máximo ${max} caracteres y tiene ${valor.length}. Acórtelo.`);
     }
   }
 }
