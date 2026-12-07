@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db } from './client.ts';
 import * as schema from './schema.ts';
 import {
@@ -16,10 +16,198 @@ import {
   FullInitialState,
 } from '../types/index.ts';
 
+// ==========================================
+// ERRORES DE NEGOCIO (server.ts los traduce a HTTP)
+// ==========================================
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+export class ValidationError extends ApiError {
+  constructor(message: string) {
+    super(400, message);
+  }
+}
+export class ConflictError extends ApiError {
+  constructor(message: string) {
+    super(409, message);
+  }
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+// ==========================================
+// UTILIDADES
+// ==========================================
+const ZONA = 'America/Santo_Domingo';
+
 function genId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 }
 
+function codigoAuto(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36).toUpperCase()}`;
+}
+
+function hoy(): string {
+  return new Date().toLocaleDateString('en-CA', { timeZone: ZONA });
+}
+
+function horaActual(): string {
+  return new Date().toLocaleTimeString('en-GB', { timeZone: ZONA, hour: '2-digit', minute: '2-digit' });
+}
+
+/** Campo opcional: undefined = no tocar; '' o null = null; resto = valor. */
+function opt<T>(v: T | '' | null | undefined): T | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === '' || v === null) return null;
+  if (typeof v === 'string' && v.trim() === '') return null;
+  return v;
+}
+
+/** Igual que opt() pero para inserciones (undefined = null). */
+function val<T>(v: T | '' | null | undefined): T | null {
+  return opt(v) ?? null;
+}
+
+function optNum(v: unknown): number | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === null || v === '') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n)) throw new ValidationError(`Valor numérico inválido: ${String(v)}`);
+  return n;
+}
+
+function soloDigitos(v: string | null | undefined): string | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === null) return null;
+  const d = v.replace(/\D/g, '');
+  return d === '' ? null : d;
+}
+
+/** 'HH:MM:SS' -> 'HH:MM' para el frontend. */
+function hhmm(v: string | null | undefined): string | undefined {
+  return v ? v.substring(0, 5) : undefined;
+}
+
+function estadoEquipo(v: string | undefined | null): 'Operativo' | 'En Mantenimiento' | 'Fuera de Servicio' | undefined {
+  if (!v) return undefined;
+  if (v === 'Mantenimiento') return 'En Mantenimiento';
+  return v as any;
+}
+
+function turnoValido(v: string | undefined | null): 'Mañana' | 'Tarde' | 'Noche' | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === 'Mañana' || v === 'Tarde' || v === 'Noche') return v;
+  return null;
+}
+
+function requerido<T>(v: T | null | undefined, mensaje: string): T {
+  if (v === undefined || v === null || (typeof v === 'string' && v.trim() === '')) throw new ValidationError(mensaje);
+  return v;
+}
+
+// Mapeos de filas a la forma que espera el frontend (src/types/index.ts)
+const fechaISO = (d: Date | null | undefined) => (d ? d.toISOString().split('T')[0] : undefined);
+
+function mapCliente(r: typeof schema.clientes.$inferSelect): Cliente {
+  return { ...(r as any), fechaCreacion: fechaISO(r.createdAt) };
+}
+
+function mapConduce(r: typeof schema.conduces.$inferSelect): Conduce {
+  return {
+    ...(r as any),
+    hora: hhmm(r.hora),
+    horaInicio: hhmm(r.horaInicio),
+    horaFin: hhmm(r.horaFin),
+    rnc: r.clienteRnc ?? undefined,
+    material: r.servicioDescripcion ?? undefined,
+    creadoEn: r.createdAt?.toISOString(),
+  };
+}
+
+function mapDespacho(r: typeof schema.gasoilDespachos.$inferSelect): DespachoGasoil {
+  return { ...(r as any), hora: hhmm(r.hora) };
+}
+
+function mapConteo(r: typeof schema.gasoilConteos.$inferSelect): ConteoGasoil {
+  return { ...(r as any), hora: hhmm(r.hora), responsable: r.responsableNombre };
+}
+
+const CONFIG_ID = 'main_tank';
+
+/**
+ * Ajusta el nivel del tanque dentro de una transacción, bloqueando la fila (SELECT … FOR UPDATE).
+ * modo 'delta' suma/resta galones; modo 'fijar' lo pone al valor dado. Devuelve el nivel anterior.
+ */
+async function ajustarNivel(tx: Tx, cambio: { delta: number } | { fijar: number }, validarSuficiente = false) {
+  const [config] = await tx
+    .select()
+    .from(schema.gasoilConfig)
+    .where(eq(schema.gasoilConfig.id, CONFIG_ID))
+    .for('update');
+  if (!config) return null; // Sin tanque configurado no se lleva inventario.
+
+  if ('delta' in cambio) {
+    if (validarSuficiente && cambio.delta < 0 && config.nivelActual + cambio.delta < 0) {
+      throw new ConflictError(
+        `Nivel de gasoil insuficiente: hay ${config.nivelActual} galones y se intentan despachar ${-cambio.delta}.`,
+      );
+    }
+    await tx
+      .update(schema.gasoilConfig)
+      .set({
+        nivelActual: sql`LEAST(${schema.gasoilConfig.capacidadTanquePrincipal}, GREATEST(0, ${schema.gasoilConfig.nivelActual} + ${cambio.delta}))`,
+      })
+      .where(eq(schema.gasoilConfig.id, CONFIG_ID));
+  } else {
+    if (cambio.fijar > config.capacidadTanquePrincipal) {
+      throw new ValidationError(
+        `La medición (${cambio.fijar} gal) supera la capacidad del tanque (${config.capacidadTanquePrincipal} gal).`,
+      );
+    }
+    await tx
+      .update(schema.gasoilConfig)
+      .set({ nivelActual: cambio.fijar })
+      .where(eq(schema.gasoilConfig.id, CONFIG_ID));
+  }
+  return config.nivelActual;
+}
+
+/** Bloquea el borrado de un maestro si tiene conduces activos sin facturar. */
+async function verificarSinConducesPendientes(
+  columna: 'clienteId' | 'choferId' | 'equipoId',
+  id: string,
+  quien: string,
+) {
+  const pendientes = inArray(schema.conduces.estadoFacturacion, ['Pendiente', 'Proforma']);
+  const filtroFk =
+    columna === 'equipoId'
+      ? or(eq(schema.conduces.equipoId, id), eq(schema.conduces.bombaId, id))
+      : eq(schema.conduces[columna], id);
+  const [row] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(schema.conduces)
+    .where(and(filtroFk, isNull(schema.conduces.deletedAt), pendientes));
+  if (row && row.n > 0) {
+    throw new ConflictError(
+      `No se puede eliminar: ${quien} tiene ${row.n} conduce(s) pendiente(s) de facturar. Factúrelos o anúlelos primero.`,
+    );
+  }
+}
+
+async function buscarActivo<T extends { id: any; deletedAt: any }>(tabla: any, id: string): Promise<any> {
+  const [row] = await db
+    .select()
+    .from(tabla)
+    .where(and(eq(tabla.id, id), isNull(tabla.deletedAt)));
+  return row;
+}
+
+// ==========================================
+// REPOSITORIO
+// ==========================================
 export const DatabaseRepository = {
   async getFullInitialState(): Promise<FullInitialState> {
     const [
@@ -30,141 +218,122 @@ export const DatabaseRepository = {
       empleados,
       equipos,
       conduces,
-      gasoilConfigRows,
+      gasoilConfig,
       gasoilCompras,
       gasoilDespachos,
       gasoilConteos,
     ] = await Promise.all([
-      db.select().from(schema.clientes),
-      db.select().from(schema.minas),
-      db.select().from(schema.servicios),
-      db.select().from(schema.preciosCliente),
-      db.select().from(schema.empleados),
-      db.select().from(schema.equipos),
-      db.select().from(schema.conduces).orderBy(sql`${schema.conduces.creadoEn} DESC NULLS LAST`),
-      db.select().from(schema.gasoilConfig),
-      db.select().from(schema.gasoilCompras),
-      db.select().from(schema.gasoilDespachos),
-      db.select().from(schema.gasoilConteos),
+      this.getClientes(),
+      this.getMinas(),
+      this.getServicios(),
+      this.getPreciosCliente(),
+      this.getEmpleados(),
+      this.getEquiposVehiculos(),
+      this.getConduces(),
+      this.getConfiguracionGasoil(),
+      this.getComprasGasoil(),
+      this.getDespachosGasoil(),
+      this.getConteosGasoil(),
     ]);
-
     return {
-      clientes: clientes as unknown as Cliente[],
-      minas: minas as unknown as Mina[],
-      servicios: servicios as unknown as Servicio[],
-      preciosCliente: preciosCliente as unknown as PrecioCliente[],
-      empleados: empleados as unknown as Empleado[],
-      equipos: equipos as unknown as EquipoVehiculo[],
-      conduces: conduces as unknown as Conduce[],
-      gasoilConfig: (gasoilConfigRows[0] as unknown as ConfiguracionGasoil) || {
-        capacidadTanquePrincipal: 0,
-        nivelActual: 0,
-        alertaNivelMinimo: 0,
-        precioPorGalonDefecto: 0,
-      },
-      gasoilCompras: gasoilCompras as unknown as CompraGasoil[],
-      gasoilDespachos: gasoilDespachos as unknown as DespachoGasoil[],
-      gasoilConteos: gasoilConteos as unknown as ConteoGasoil[],
+      clientes,
+      minas,
+      servicios,
+      preciosCliente,
+      empleados,
+      equipos,
+      conduces,
+      gasoilConfig,
+      gasoilCompras,
+      gasoilDespachos,
+      gasoilConteos,
     };
   },
 
   async migrateFromLocalStorage(data: any): Promise<FullInitialState> {
     if (!data) return this.getFullInitialState();
-    if (Array.isArray(data.clientes)) {
-      for (const c of data.clientes) await this.saveCliente(c);
-    }
-    if (Array.isArray(data.minas)) {
-      for (const m of data.minas) await this.saveMina(m);
-    }
-    if (Array.isArray(data.servicios)) {
-      for (const s of data.servicios) await this.saveServicio(s);
-    }
-    if (Array.isArray(data.empleados)) {
-      for (const e of data.empleados) await this.saveEmpleado(e);
-    }
-    if (Array.isArray(data.equipos)) {
-      for (const eq of data.equipos) await this.saveEquipoVehiculo(eq);
-    }
-    if (Array.isArray(data.preciosCliente)) {
-      for (const p of data.preciosCliente) await this.savePrecioCliente(p);
-    }
-    if (Array.isArray(data.conduces)) {
-      for (const c of data.conduces) await this.saveConduce(c);
-    }
+    // Orden de dependencias: maestros → precios → conduces → gasoil.
+    if (Array.isArray(data.clientes)) for (const c of data.clientes) await this.saveCliente(c);
+    if (Array.isArray(data.minas)) for (const m of data.minas) await this.saveMina(m);
+    if (Array.isArray(data.servicios)) for (const s of data.servicios) await this.saveServicio(s);
+    if (Array.isArray(data.empleados)) for (const e of data.empleados) await this.saveEmpleado(e);
+    if (Array.isArray(data.equipos)) for (const eq of data.equipos) await this.saveEquipoVehiculo(eq);
+    if (Array.isArray(data.preciosCliente)) for (const p of data.preciosCliente) await this.savePrecioCliente(p);
+    if (Array.isArray(data.conduces)) for (const c of data.conduces) await this.saveConduce(c);
     if (data.gasoilConfig) await this.saveConfiguracionGasoil(data.gasoilConfig);
-    if (Array.isArray(data.gasoilCompras)) {
-      for (const c of data.gasoilCompras) await this.saveCompraGasoil(c);
-    }
-    if (Array.isArray(data.gasoilDespachos)) {
-      for (const d of data.gasoilDespachos) await this.saveDespachoGasoil(d);
-    }
-    if (Array.isArray(data.gasoilConteos)) {
-      for (const c of data.gasoilConteos) await this.saveConteoGasoil(c);
-    }
+    if (Array.isArray(data.gasoilCompras)) for (const c of data.gasoilCompras) await this.saveCompraGasoil(c);
+    if (Array.isArray(data.gasoilDespachos)) for (const d of data.gasoilDespachos) await this.saveDespachoGasoil(d);
+    if (Array.isArray(data.gasoilConteos)) for (const c of data.gasoilConteos) await this.saveConteoGasoil(c);
     return this.getFullInitialState();
   },
 
   // --- Clientes ---
   async getClientes(): Promise<Cliente[]> {
-    return (await db.select().from(schema.clientes)) as unknown as Cliente[];
+    const rows = await db.select().from(schema.clientes).where(isNull(schema.clientes.deletedAt));
+    return rows.map(mapCliente);
   },
 
   async saveCliente(cliente: Partial<Cliente>): Promise<Cliente> {
+    const datos = {
+      nombre: opt(cliente.nombre?.trim()),
+      rnc: soloDigitos(cliente.rnc),
+      telefono: opt(cliente.telefono),
+      email: opt(cliente.email?.trim()),
+      direccion: opt(cliente.direccion),
+      contacto: opt(cliente.contacto),
+      estado: opt(cliente.estado),
+    };
     if (cliente.id) {
       const [updated] = await db
         .update(schema.clientes)
-        .set({
-          nombre: cliente.nombre,
-          rnc: cliente.rnc,
-          telefono: cliente.telefono,
-          email: cliente.email,
-          direccion: cliente.direccion,
-          contacto: cliente.contacto,
-          estado: cliente.estado,
-        })
-        .where(eq(schema.clientes.id, cliente.id))
+        .set({ ...datos, nombre: datos.nombre ?? undefined, rnc: datos.rnc ?? undefined, estado: datos.estado ?? undefined })
+        .where(and(eq(schema.clientes.id, cliente.id), isNull(schema.clientes.deletedAt)))
         .returning();
-      if (updated) return updated as unknown as Cliente;
+      if (updated) return mapCliente(updated);
     }
     const [created] = await db
       .insert(schema.clientes)
       .values({
         id: cliente.id || genId('cli'),
-        nombre: cliente.nombre || 'Nuevo Cliente',
-        rnc: cliente.rnc || '',
-        telefono: cliente.telefono || '',
-        email: cliente.email || '',
-        direccion: cliente.direccion || '',
-        contacto: cliente.contacto || '',
-        estado: cliente.estado || 'Activo',
+        nombre: requerido(datos.nombre, 'El nombre del cliente es obligatorio.'),
+        rnc: requerido(datos.rnc, 'El RNC/cédula del cliente es obligatorio (9 u 11 dígitos).'),
+        telefono: datos.telefono ?? null,
+        email: datos.email ?? null,
+        direccion: datos.direccion ?? null,
+        contacto: datos.contacto ?? null,
+        estado: datos.estado ?? 'Activo',
       })
       .returning();
-    return created as unknown as Cliente;
+    return mapCliente(created);
   },
 
   async deleteCliente(id: string): Promise<boolean> {
-    await db.delete(schema.preciosCliente).where(eq(schema.preciosCliente.clienteId, id));
-    await db.delete(schema.clientes).where(eq(schema.clientes.id, id));
+    await verificarSinConducesPendientes('clienteId', id, 'el cliente');
+    await db.transaction(async (tx) => {
+      await tx.delete(schema.preciosCliente).where(eq(schema.preciosCliente.clienteId, id));
+      await tx.update(schema.clientes).set({ deletedAt: new Date() }).where(eq(schema.clientes.id, id));
+    });
     return true;
   },
 
   // --- Minas ---
   async getMinas(): Promise<Mina[]> {
-    return (await db.select().from(schema.minas)) as unknown as Mina[];
+    return (await db.select().from(schema.minas).where(isNull(schema.minas.deletedAt))) as unknown as Mina[];
   },
 
   async saveMina(mina: Partial<Mina>): Promise<Mina> {
+    const datos = {
+      nombre: opt(mina.nombre?.trim()),
+      ubicacion: opt(mina.ubicacion),
+      contacto: opt(mina.contacto),
+      telefono: opt(mina.telefono),
+      estado: opt(mina.estado),
+    };
     if (mina.id) {
       const [updated] = await db
         .update(schema.minas)
-        .set({
-          nombre: mina.nombre,
-          ubicacion: mina.ubicacion,
-          contacto: mina.contacto,
-          telefono: mina.telefono,
-          estado: mina.estado,
-        })
-        .where(eq(schema.minas.id, mina.id))
+        .set({ ...datos, nombre: datos.nombre ?? undefined, estado: datos.estado ?? undefined })
+        .where(and(eq(schema.minas.id, mina.id), isNull(schema.minas.deletedAt)))
         .returning();
       if (updated) return updated as unknown as Mina;
     }
@@ -172,39 +341,50 @@ export const DatabaseRepository = {
       .insert(schema.minas)
       .values({
         id: mina.id || genId('mina'),
-        nombre: mina.nombre || 'Nueva Mina',
-        ubicacion: mina.ubicacion || '',
-        contacto: mina.contacto || '',
-        telefono: mina.telefono || '',
-        estado: mina.estado || 'Activo',
+        nombre: requerido(datos.nombre, 'El nombre de la mina es obligatorio.'),
+        ubicacion: datos.ubicacion ?? null,
+        contacto: datos.contacto ?? null,
+        telefono: datos.telefono ?? null,
+        estado: datos.estado ?? 'Activo',
       })
       .returning();
     return created as unknown as Mina;
   },
 
   async deleteMina(id: string): Promise<boolean> {
-    await db.delete(schema.minas).where(eq(schema.minas.id, id));
+    await db.update(schema.minas).set({ deletedAt: new Date() }).where(eq(schema.minas.id, id));
     return true;
   },
 
   // --- Servicios ---
   async getServicios(): Promise<Servicio[]> {
-    return (await db.select().from(schema.servicios)) as unknown as Servicio[];
+    return (await db
+      .select()
+      .from(schema.servicios)
+      .where(isNull(schema.servicios.deletedAt))) as unknown as Servicio[];
   },
 
   async saveServicio(servicio: Partial<Servicio>): Promise<Servicio> {
+    const datos = {
+      codigo: opt(servicio.codigo?.trim()),
+      descripcion: opt(servicio.descripcion?.trim()),
+      unidadMedida: opt(servicio.unidadMedida),
+      precioBase: optNum(servicio.precioBase),
+      categoria: opt(servicio.categoria),
+      estado: opt(servicio.estado),
+    };
     if (servicio.id) {
       const [updated] = await db
         .update(schema.servicios)
         .set({
-          codigo: servicio.codigo,
-          descripcion: servicio.descripcion,
-          unidadMedida: servicio.unidadMedida,
-          precioBase: servicio.precioBase !== undefined ? Number(servicio.precioBase) : undefined,
-          categoria: servicio.categoria,
-          estado: servicio.estado,
+          ...datos,
+          codigo: datos.codigo ?? undefined,
+          descripcion: datos.descripcion ?? undefined,
+          unidadMedida: datos.unidadMedida ?? undefined,
+          precioBase: datos.precioBase ?? undefined,
+          estado: datos.estado ?? undefined,
         })
-        .where(eq(schema.servicios.id, servicio.id))
+        .where(and(eq(schema.servicios.id, servicio.id), isNull(schema.servicios.deletedAt)))
         .returning();
       if (updated) return updated as unknown as Servicio;
     }
@@ -212,37 +392,54 @@ export const DatabaseRepository = {
       .insert(schema.servicios)
       .values({
         id: servicio.id || genId('srv'),
-        codigo: servicio.codigo || 'SRV-' + Math.floor(100 + Math.random() * 900),
-        descripcion: servicio.descripcion || 'Nuevo Servicio',
-        unidadMedida: servicio.unidadMedida || 'm3',
-        precioBase: Number(servicio.precioBase) || 0,
-        categoria: servicio.categoria || 'Otro',
-        estado: servicio.estado || 'Activo',
+        codigo: datos.codigo ?? codigoAuto('SRV'),
+        descripcion: requerido(datos.descripcion, 'La descripción del servicio es obligatoria.'),
+        unidadMedida: datos.unidadMedida ?? 'm3',
+        precioBase: datos.precioBase ?? 0,
+        categoria: datos.categoria ?? 'Otro',
+        estado: datos.estado ?? 'Activo',
       })
       .returning();
     return created as unknown as Servicio;
   },
 
   async deleteServicio(id: string): Promise<boolean> {
-    await db.delete(schema.preciosCliente).where(eq(schema.preciosCliente.servicioId, id));
-    await db.delete(schema.servicios).where(eq(schema.servicios.id, id));
+    await db.transaction(async (tx) => {
+      await tx.delete(schema.preciosCliente).where(eq(schema.preciosCliente.servicioId, id));
+      await tx.update(schema.servicios).set({ deletedAt: new Date() }).where(eq(schema.servicios.id, id));
+    });
     return true;
   },
 
   // --- Precios Cliente ---
   async getPreciosCliente(): Promise<PrecioCliente[]> {
-    return (await db.select().from(schema.preciosCliente)) as unknown as PrecioCliente[];
+    const rows = await db
+      .select({
+        precio: schema.preciosCliente,
+        clienteNombre: schema.clientes.nombre,
+        servicioDescripcion: schema.servicios.descripcion,
+      })
+      .from(schema.preciosCliente)
+      .innerJoin(schema.clientes, eq(schema.clientes.id, schema.preciosCliente.clienteId))
+      .innerJoin(schema.servicios, eq(schema.servicios.id, schema.preciosCliente.servicioId))
+      .where(and(isNull(schema.clientes.deletedAt), isNull(schema.servicios.deletedAt)));
+    return rows.map((r) => ({
+      ...(r.precio as any),
+      clienteNombre: r.clienteNombre,
+      servicioDescripcion: r.servicioDescripcion,
+    }));
   },
 
   async savePrecioCliente(precio: Partial<PrecioCliente>): Promise<PrecioCliente> {
+    const precioEspecial = optNum(precio.precioEspecial);
     if (precio.id) {
       const [updated] = await db
         .update(schema.preciosCliente)
         .set({
-          clienteId: precio.clienteId,
-          servicioId: precio.servicioId,
-          precioEspecial: precio.precioEspecial !== undefined ? Number(precio.precioEspecial) : undefined,
-          notas: precio.notas,
+          clienteId: opt(precio.clienteId) ?? undefined,
+          servicioId: opt(precio.servicioId) ?? undefined,
+          precioEspecial: precioEspecial ?? undefined,
+          notas: opt(precio.notas),
         })
         .where(eq(schema.preciosCliente.id, precio.id))
         .returning();
@@ -252,10 +449,10 @@ export const DatabaseRepository = {
       .insert(schema.preciosCliente)
       .values({
         id: precio.id || genId('pc'),
-        clienteId: precio.clienteId || '',
-        servicioId: precio.servicioId || '',
-        precioEspecial: Number(precio.precioEspecial) || 0,
-        notas: precio.notas || '',
+        clienteId: requerido(opt(precio.clienteId), 'Seleccione el cliente del precio especial.'),
+        servicioId: requerido(opt(precio.servicioId), 'Seleccione el servicio del precio especial.'),
+        precioEspecial: precioEspecial ?? 0,
+        notas: val(precio.notas),
       })
       .returning();
     return created as unknown as PrecioCliente;
@@ -268,26 +465,40 @@ export const DatabaseRepository = {
 
   // --- Empleados ---
   async getEmpleados(): Promise<Empleado[]> {
-    return (await db.select().from(schema.empleados)) as unknown as Empleado[];
+    return (await db
+      .select()
+      .from(schema.empleados)
+      .where(isNull(schema.empleados.deletedAt))) as unknown as Empleado[];
   },
 
   async saveEmpleado(empleado: Partial<Empleado>): Promise<Empleado> {
+    const datos = {
+      codigo: opt(empleado.codigo?.trim()),
+      nombre: opt(empleado.nombre?.trim()),
+      cedula: soloDigitos(empleado.cedula),
+      telefono: opt(empleado.telefono),
+      cargo: opt(empleado.cargo),
+      salarioBase: optNum(empleado.salarioBase),
+      pagoPorViaje: optNum(empleado.pagoPorViaje),
+      pagoPorMetro: optNum(empleado.pagoPorMetro),
+      pagoPorHora: optNum(empleado.pagoPorHora),
+      estado: opt(empleado.estado),
+    };
     if (empleado.id) {
       const [updated] = await db
         .update(schema.empleados)
         .set({
-          codigo: empleado.codigo,
-          nombre: empleado.nombre,
-          cedula: empleado.cedula,
-          telefono: empleado.telefono,
-          cargo: empleado.cargo,
-          salarioBase: empleado.salarioBase !== undefined ? Number(empleado.salarioBase) : undefined,
-          pagoPorViaje: empleado.pagoPorViaje !== undefined ? Number(empleado.pagoPorViaje) : undefined,
-          pagoPorMetro: empleado.pagoPorMetro !== undefined ? Number(empleado.pagoPorMetro) : undefined,
-          pagoPorHora: empleado.pagoPorHora !== undefined ? Number(empleado.pagoPorHora) : undefined,
-          estado: empleado.estado,
+          ...datos,
+          codigo: datos.codigo ?? undefined,
+          nombre: datos.nombre ?? undefined,
+          cargo: datos.cargo ?? undefined,
+          salarioBase: datos.salarioBase ?? undefined,
+          pagoPorViaje: datos.pagoPorViaje ?? undefined,
+          pagoPorMetro: datos.pagoPorMetro ?? undefined,
+          pagoPorHora: datos.pagoPorHora ?? undefined,
+          estado: datos.estado ?? undefined,
         })
-        .where(eq(schema.empleados.id, empleado.id))
+        .where(and(eq(schema.empleados.id, empleado.id), isNull(schema.empleados.deletedAt)))
         .returning();
       if (updated) return updated as unknown as Empleado;
     }
@@ -295,181 +506,225 @@ export const DatabaseRepository = {
       .insert(schema.empleados)
       .values({
         id: empleado.id || genId('emp'),
-        codigo: empleado.codigo || 'EMP-' + Math.floor(10 + Math.random() * 90),
-        nombre: empleado.nombre || 'Nuevo Empleado',
-        cedula: empleado.cedula || '',
-        telefono: empleado.telefono || '',
-        cargo: empleado.cargo || 'Chofer de Camión',
-        salarioBase: Number(empleado.salarioBase) || 0,
-        pagoPorViaje: Number(empleado.pagoPorViaje) || 0,
-        pagoPorMetro: Number(empleado.pagoPorMetro) || 0,
-        pagoPorHora: Number(empleado.pagoPorHora) || 0,
-        estado: empleado.estado || 'Activo',
+        codigo: datos.codigo ?? codigoAuto('EMP'),
+        nombre: requerido(datos.nombre, 'El nombre del empleado es obligatorio.'),
+        cedula: datos.cedula ?? null,
+        telefono: datos.telefono ?? null,
+        cargo: datos.cargo ?? 'Chofer de Camión',
+        salarioBase: datos.salarioBase ?? 0,
+        pagoPorViaje: datos.pagoPorViaje ?? 0,
+        pagoPorMetro: datos.pagoPorMetro ?? 0,
+        pagoPorHora: datos.pagoPorHora ?? 0,
+        estado: datos.estado ?? 'Activo',
       })
       .returning();
     return created as unknown as Empleado;
   },
 
   async deleteEmpleado(id: string): Promise<boolean> {
-    await db.delete(schema.empleados).where(eq(schema.empleados.id, id));
+    await verificarSinConducesPendientes('choferId', id, 'el empleado');
+    await db.update(schema.empleados).set({ deletedAt: new Date() }).where(eq(schema.empleados.id, id));
     return true;
   },
 
   // --- Equipos y Vehículos ---
   async getEquiposVehiculos(): Promise<EquipoVehiculo[]> {
-    return (await db.select().from(schema.equipos)) as unknown as EquipoVehiculo[];
+    return (await db
+      .select()
+      .from(schema.equipos)
+      .where(isNull(schema.equipos.deletedAt))) as unknown as EquipoVehiculo[];
   },
 
   async saveEquipoVehiculo(equipo: Partial<EquipoVehiculo>): Promise<EquipoVehiculo> {
+    const datos = {
+      codigo: opt(equipo.codigo?.trim()),
+      ficha: opt(equipo.ficha?.trim()),
+      tipo: opt(equipo.tipo),
+      marca: opt(equipo.marca),
+      modelo: opt(equipo.modelo),
+      placa: opt(equipo.placa?.trim().toUpperCase()),
+      ano: optNum(equipo.ano),
+      capacidadM3: optNum(equipo.capacidadM3),
+      consumoPromedioGasoil: optNum(equipo.consumoPromedioGasoil),
+      ultimoHorometro: optNum(equipo.ultimoHorometro),
+      ultimoOdometro: optNum(equipo.ultimoOdometro),
+      estado: estadoEquipo(equipo.estado),
+    };
     if (equipo.id) {
       const [updated] = await db
         .update(schema.equipos)
         .set({
-          codigo: equipo.codigo,
-          ficha: equipo.ficha,
-          tipo: equipo.tipo,
-          marca: equipo.marca,
-          modelo: equipo.modelo,
-          placa: equipo.placa,
-          ano: equipo.ano !== undefined ? Number(equipo.ano) : undefined,
-          capacidadM3: equipo.capacidadM3 !== undefined ? Number(equipo.capacidadM3) : undefined,
-          estado: equipo.estado,
-          consumoPromedioGasoil:
-            equipo.consumoPromedioGasoil !== undefined ? Number(equipo.consumoPromedioGasoil) : undefined,
-          ultimoHorometro: equipo.ultimoHorometro !== undefined ? Number(equipo.ultimoHorometro) : undefined,
-          ultimoOdometro: equipo.ultimoOdometro !== undefined ? Number(equipo.ultimoOdometro) : undefined,
+          ...datos,
+          codigo: datos.codigo ?? undefined,
+          ficha: datos.ficha ?? undefined,
+          tipo: datos.tipo ?? undefined,
         })
-        .where(eq(schema.equipos.id, equipo.id))
+        .where(and(eq(schema.equipos.id, equipo.id), isNull(schema.equipos.deletedAt)))
         .returning();
       if (updated) return updated as unknown as EquipoVehiculo;
     }
+    const codigo = datos.codigo ?? codigoAuto('EQ');
     const [created] = await db
       .insert(schema.equipos)
       .values({
         id: equipo.id || genId('eq'),
-        codigo: equipo.codigo || 'EQ-' + Math.floor(10 + Math.random() * 90),
-        ficha: equipo.ficha || equipo.codigo || 'Ficha Nueva',
-        tipo: equipo.tipo || 'Camión Volteo',
-        marca: equipo.marca || '',
-        modelo: equipo.modelo || '',
-        placa: equipo.placa || '',
-        ano: equipo.ano ? Number(equipo.ano) : new Date().getFullYear(),
-        capacidadM3: Number(equipo.capacidadM3) || 0,
-        estado: equipo.estado || 'Operativo',
-        consumoPromedioGasoil: Number(equipo.consumoPromedioGasoil) || 0,
-        ultimoHorometro: Number(equipo.ultimoHorometro) || 0,
-        ultimoOdometro: Number(equipo.ultimoOdometro) || 0,
+        codigo,
+        ficha: datos.ficha ?? codigo,
+        tipo: datos.tipo ?? 'Camión Volteo',
+        marca: datos.marca ?? null,
+        modelo: datos.modelo ?? null,
+        placa: datos.placa ?? null,
+        ano: datos.ano ?? null,
+        capacidadM3: datos.capacidadM3 ?? 0,
+        consumoPromedioGasoil: datos.consumoPromedioGasoil ?? 0,
+        ultimoHorometro: datos.ultimoHorometro ?? 0,
+        ultimoOdometro: datos.ultimoOdometro ?? 0,
+        estado: datos.estado ?? 'Operativo',
       })
       .returning();
     return created as unknown as EquipoVehiculo;
   },
 
   async deleteEquipoVehiculo(id: string): Promise<boolean> {
-    await db.delete(schema.equipos).where(eq(schema.equipos.id, id));
+    await verificarSinConducesPendientes('equipoId', id, 'el equipo');
+    await db.update(schema.equipos).set({ deletedAt: new Date() }).where(eq(schema.equipos.id, id));
     return true;
   },
 
   // --- Conduces ---
   async getConduces(): Promise<Conduce[]> {
-    return (await db
+    const rows = await db
       .select()
       .from(schema.conduces)
-      .orderBy(sql`${schema.conduces.creadoEn} DESC NULLS LAST`)) as unknown as Conduce[];
+      .where(isNull(schema.conduces.deletedAt))
+      .orderBy(desc(schema.conduces.createdAt));
+    return rows.map(mapConduce);
   },
 
   async saveConduce(input: Partial<Conduce>): Promise<Conduce> {
-    // Si es una actualización, se parte del registro existente para que los campos no
-    // enviados conserven su valor actual en vez de perderse (evita corromper datos).
+    // En una edición se parte del registro existente para que los campos no enviados conserven su valor.
     let conduce: Partial<Conduce> = input;
+    let existente: typeof schema.conduces.$inferSelect | undefined;
     if (input.id) {
-      const [existing] = await db.select().from(schema.conduces).where(eq(schema.conduces.id, input.id));
-      if (existing) {
-        conduce = { ...(existing as unknown as Conduce), ...input };
-      }
+      [existente] = await db
+        .select()
+        .from(schema.conduces)
+        .where(and(eq(schema.conduces.id, input.id), isNull(schema.conduces.deletedAt)));
+      if (existente) conduce = { ...mapConduce(existente), ...input };
     }
 
-    // Snapshot de datos del equipo (placa, capacidad) al momento del registro, evitando pedirlos dos veces.
-    let placa = conduce.placa;
-    let capacidadCamion = conduce.capacidadCamion;
-    if (conduce.equipoId && (placa === undefined || capacidadCamion === undefined)) {
-      const [equipo] = await db.select().from(schema.equipos).where(eq(schema.equipos.id, conduce.equipoId));
-      if (equipo) {
-        if (placa === undefined) placa = (equipo as any).placa;
-        if (capacidadCamion === undefined) capacidadCamion = (equipo as any).capacidadM3;
-      }
-    }
+    // Integridad: el cliente es obligatorio y debe existir (nunca cliente_id = '').
+    const clienteId = requerido(opt(conduce.clienteId), 'Seleccione el cliente del conduce.');
+    const cliente = await buscarActivo(schema.clientes, clienteId);
+    if (!cliente) throw new ValidationError('El cliente seleccionado no existe o fue eliminado.');
 
-    const cantidad = Number(conduce.cantidad) || 0;
-    const precioUnitario = Number(conduce.precioUnitario) || 0;
-    const totalMonto = conduce.totalMonto !== undefined ? Number(conduce.totalMonto) : cantidad * precioUnitario;
+    const fk = {
+      servicioId: val(conduce.servicioId),
+      choferId: val(conduce.choferId),
+      equipoId: val(conduce.equipoId),
+      bombaId: val(conduce.bombaId),
+      minaId: val(conduce.minaId),
+    };
+    const [servicio, chofer, equipo, bomba, mina] = await Promise.all([
+      fk.servicioId ? buscarActivo(schema.servicios, fk.servicioId) : null,
+      fk.choferId ? buscarActivo(schema.empleados, fk.choferId) : null,
+      fk.equipoId ? buscarActivo(schema.equipos, fk.equipoId) : null,
+      fk.bombaId ? buscarActivo(schema.equipos, fk.bombaId) : null,
+      fk.minaId ? buscarActivo(schema.minas, fk.minaId) : null,
+    ]);
+    if (fk.servicioId && !servicio) throw new ValidationError('El servicio seleccionado no existe o fue eliminado.');
+    if (fk.choferId && !chofer) throw new ValidationError('El chofer/operador seleccionado no existe o fue eliminado.');
+    if (fk.equipoId && !equipo) throw new ValidationError('El equipo seleccionado no existe o fue eliminado.');
+    if (fk.bombaId && !bomba) throw new ValidationError('La bomba seleccionada no existe o fue eliminada.');
+    if (fk.minaId && !mina) throw new ValidationError('La mina seleccionada no existe o fue eliminada.');
 
-    const commonValues = {
-      numeroConduce:
-        conduce.numeroConduce || `CON-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`,
-      tipoConduce: conduce.tipoConduce || 'MATERIAL',
-      fecha: conduce.fecha || new Date().toISOString().split('T')[0],
-      hora: conduce.hora || new Date().toTimeString().substring(0, 5),
-      clienteId: conduce.clienteId || '',
-      clienteNombre: conduce.clienteNombre || 'Cliente General',
-      obra: conduce.obra || '',
-      servicioId: conduce.servicioId || null,
-      servicioDescripcion: conduce.servicioDescripcion || conduce.material || null,
+    const tipo: 'EQUIPO' | 'MATERIAL' = conduce.tipoConduce === 'EQUIPO' ? 'EQUIPO' : 'MATERIAL';
+    if (tipo === 'EQUIPO' && !fk.equipoId) throw new ValidationError('Un conduce de EQUIPO requiere seleccionar el equipo.');
+
+    const cantidad = Number(conduce.cantidad);
+    if (!Number.isFinite(cantidad) || cantidad <= 0) throw new ValidationError('La cantidad debe ser mayor que cero.');
+
+    const capacidad =
+      conduce.capacidadCamion !== undefined && conduce.capacidadCamion !== null
+        ? optNum(conduce.capacidadCamion)
+        : equipo?.capacidadM3 ?? null;
+
+    const valores = {
+      tipoConduce: tipo,
+      fecha: conduce.fecha || hoy(),
+      hora: conduce.hora || horaActual(),
+      clienteId,
+      ...fk,
+      // Foto de los datos al momento de emisión, tomada de la base y no del navegador.
+      clienteNombre: cliente.nombre,
+      clienteRnc: cliente.rnc,
+      servicioDescripcion: servicio?.descripcion ?? val(conduce.servicioDescripcion ?? conduce.material),
+      choferNombre: chofer?.nombre ?? null,
+      equipoFicha: equipo?.ficha ?? null,
+      bombaFicha: bomba?.ficha ?? null,
+      minaNombre: mina?.nombre ?? null,
+      placa: equipo?.placa ?? val(conduce.placa),
+      obra: requerido(opt(conduce.obra?.trim()), 'Indique la obra o proyecto de destino.'),
       cantidad,
-      unidadMedida: conduce.unidadMedida || 'm3',
-      precioUnitario,
-      totalMonto,
-      choferId: conduce.choferId || null,
-      choferNombre: conduce.choferNombre || null,
-      equipoId: conduce.equipoId || null,
-      equipoFicha: conduce.equipoFicha || null,
-      bombaId: conduce.bombaId || null,
-      bombaFicha: conduce.bombaFicha || null,
-      minaId: conduce.minaId || null,
-      minaNombre: conduce.minaNombre || null,
-      placa: placa || null,
-      turnoHorario: conduce.turnoHorario || null,
-      horaInicio: conduce.horaInicio || null,
-      horaFin: conduce.horaFin || null,
-      horasTrabajadas: conduce.horasTrabajadas !== undefined ? Number(conduce.horasTrabajadas) : null,
-      horometroInicial: conduce.horometroInicial !== undefined ? Number(conduce.horometroInicial) : null,
-      horometroFinal: conduce.horometroFinal !== undefined ? Number(conduce.horometroFinal) : null,
-      viajes: conduce.viajes !== undefined ? Number(conduce.viajes) : null,
-      capacidadCamion: capacidadCamion !== undefined ? Number(capacidadCamion) : null,
-      material: conduce.material || conduce.servicioDescripcion || null,
-      rnc: conduce.rnc || null,
+      unidadMedida: conduce.unidadMedida || servicio?.unidadMedida || 'm3',
+      precioUnitario: optNum(conduce.precioUnitario) ?? 0,
+      turnoHorario: turnoValido(conduce.turnoHorario) ?? null,
+      horaInicio: val(conduce.horaInicio),
+      horaFin: val(conduce.horaFin),
+      horasTrabajadas: optNum(conduce.horasTrabajadas) ?? null,
+      horometroInicial: optNum(conduce.horometroInicial) ?? null,
+      horometroFinal: optNum(conduce.horometroFinal) ?? null,
+      viajes: conduce.viajes !== undefined && conduce.viajes !== null ? Math.round(Number(conduce.viajes)) : null,
+      capacidadCamion: capacidad ?? null,
       sellado: conduce.sellado ?? true,
       estadoFacturacion: conduce.estadoFacturacion || 'Pendiente',
-      numeroFactura: conduce.numeroFactura || null,
-      fechaFacturacion: conduce.fechaFacturacion || null,
-      comentarios: conduce.comentarios || null,
+      numeroFactura: val(conduce.numeroFactura?.trim()),
+      fechaFacturacion: val(conduce.fechaFacturacion),
+      comentarios: val(conduce.comentarios),
     };
+    if (valores.estadoFacturacion === 'Facturado' && !valores.fechaFacturacion) valores.fechaFacturacion = hoy();
 
-    if (conduce.id) {
+    // El número lo genera la base (secuencia). Solo se envía si el usuario escribió uno manual.
+    const numeroManual = opt(conduce.numeroConduce?.trim());
+
+    if (existente) {
       const [updated] = await db
         .update(schema.conduces)
-        .set(commonValues)
-        .where(eq(schema.conduces.id, conduce.id))
+        .set({ ...valores, ...(numeroManual ? { numeroConduce: numeroManual } : {}) })
+        .where(eq(schema.conduces.id, existente.id))
         .returning();
-      if (updated) return updated as unknown as Conduce;
+      return mapConduce(updated);
     }
-
     const [created] = await db
       .insert(schema.conduces)
-      .values({ id: conduce.id || genId('cnd'), ...commonValues })
+      .values({ id: input.id || genId('cnd'), ...valores, ...(numeroManual ? { numeroConduce: numeroManual } : {}) })
       .returning();
-    return created as unknown as Conduce;
+    return mapConduce(created);
   },
 
   async updateEstadoFacturacion(id: string, estado: 'Pendiente' | 'Facturado' | 'Anulado' | 'Proforma'): Promise<boolean> {
-    const [current] = await db.select().from(schema.conduces).where(eq(schema.conduces.id, id));
+    if (!['Pendiente', 'Facturado', 'Anulado', 'Proforma'].includes(estado)) {
+      throw new ValidationError('Estado de facturación inválido.');
+    }
+    const [current] = await db
+      .select()
+      .from(schema.conduces)
+      .where(and(eq(schema.conduces.id, id), isNull(schema.conduces.deletedAt)));
     if (!current) return false;
+    if (estado === 'Facturado' && !current.numeroFactura) {
+      throw new ValidationError(
+        `Para marcar el conduce ${current.numeroConduce} como Facturado, primero edítelo e indique el número de factura.`,
+      );
+    }
     await db
       .update(schema.conduces)
       .set({
         estadoFacturacion: estado,
         fechaFacturacion:
           estado === 'Facturado' && !current.fechaFacturacion
-            ? new Date().toISOString().split('T')[0]
+            ? hoy() < current.fecha
+              ? current.fecha
+              : hoy()
             : current.fechaFacturacion,
       })
       .where(eq(schema.conduces.id, id));
@@ -477,181 +732,210 @@ export const DatabaseRepository = {
   },
 
   async deleteConduce(id: string): Promise<boolean> {
-    await db.delete(schema.conduces).where(eq(schema.conduces.id, id));
+    await db.update(schema.conduces).set({ deletedAt: new Date() }).where(eq(schema.conduces.id, id));
     return true;
   },
 
   // --- Gasoil ---
   async getConfiguracionGasoil(): Promise<ConfiguracionGasoil> {
-    const [config] = await db.select().from(schema.gasoilConfig);
-    return (config as unknown as ConfiguracionGasoil) || {
-      capacidadTanquePrincipal: 0,
-      nivelActual: 0,
-      alertaNivelMinimo: 0,
-      precioPorGalonDefecto: 0,
-      precioCostoGalon: 0,
-    };
+    const [config] = await db.select().from(schema.gasoilConfig).where(eq(schema.gasoilConfig.id, CONFIG_ID));
+    return (
+      (config as unknown as ConfiguracionGasoil) || {
+        capacidadTanquePrincipal: 0,
+        nivelActual: 0,
+        alertaNivelMinimo: 0,
+        precioPorGalonDefecto: 0,
+        precioCostoGalon: 0,
+      }
+    );
   },
 
   async saveConfiguracionGasoil(config: Partial<ConfiguracionGasoil>): Promise<ConfiguracionGasoil> {
-    const [existing] = await db.select().from(schema.gasoilConfig);
+    const [existing] = await db.select().from(schema.gasoilConfig).where(eq(schema.gasoilConfig.id, CONFIG_ID));
     const values = {
-      capacidadTanquePrincipal:
-        config.capacidadTanquePrincipal !== undefined
-          ? Number(config.capacidadTanquePrincipal)
-          : existing?.capacidadTanquePrincipal || 0,
-      nivelActual: config.nivelActual !== undefined ? Number(config.nivelActual) : existing?.nivelActual || 0,
-      alertaNivelMinimo:
-        config.alertaNivelMinimo !== undefined ? Number(config.alertaNivelMinimo) : existing?.alertaNivelMinimo || 0,
-      precioPorGalonDefecto:
-        config.precioPorGalonDefecto !== undefined
-          ? Number(config.precioPorGalonDefecto)
-          : existing?.precioPorGalonDefecto || 0,
+      capacidadTanquePrincipal: optNum(config.capacidadTanquePrincipal) ?? existing?.capacidadTanquePrincipal,
+      nivelActual: optNum(config.nivelActual) ?? existing?.nivelActual ?? 0,
+      alertaNivelMinimo: optNum(config.alertaNivelMinimo) ?? existing?.alertaNivelMinimo ?? 0,
+      precioPorGalonDefecto: optNum(config.precioPorGalonDefecto) ?? existing?.precioPorGalonDefecto ?? 0,
       precioCostoGalon:
-        config.precioCostoGalon !== undefined
-          ? Number(config.precioCostoGalon)
-          : existing?.precioCostoGalon ?? existing?.precioPorGalonDefecto ?? 0,
+        optNum(config.precioCostoGalon) ?? existing?.precioCostoGalon ?? existing?.precioPorGalonDefecto ?? null,
     };
-    if (existing) {
-      const [updated] = await db
-        .update(schema.gasoilConfig)
-        .set(values)
-        .where(eq(schema.gasoilConfig.id, existing.id))
-        .returning();
-      return updated as unknown as ConfiguracionGasoil;
+    const capacidad = requerido(values.capacidadTanquePrincipal, 'Indique la capacidad del tanque principal.');
+    if (capacidad <= 0) throw new ValidationError('La capacidad del tanque debe ser mayor que cero.');
+    if (values.nivelActual > capacidad) {
+      throw new ValidationError(`El nivel actual (${values.nivelActual}) no puede superar la capacidad (${capacidad}).`);
     }
-    const [created] = await db
+    const [saved] = await db
       .insert(schema.gasoilConfig)
-      .values({ id: 'main_tank', ...values })
+      .values({ id: CONFIG_ID, ...values, capacidadTanquePrincipal: capacidad })
+      .onConflictDoUpdate({
+        target: schema.gasoilConfig.id,
+        set: { ...values, capacidadTanquePrincipal: capacidad },
+      })
       .returning();
-    return created as unknown as ConfiguracionGasoil;
+    return saved as unknown as ConfiguracionGasoil;
   },
 
   async getComprasGasoil(): Promise<CompraGasoil[]> {
-    return (await db
-      .select()
+    const rows = await db
+      .select({ compra: schema.gasoilCompras, proveedor: schema.proveedores.nombre })
       .from(schema.gasoilCompras)
-      .orderBy(sql`${schema.gasoilCompras.fecha} DESC`)) as unknown as CompraGasoil[];
+      .innerJoin(schema.proveedores, eq(schema.proveedores.id, schema.gasoilCompras.proveedorId))
+      .where(isNull(schema.gasoilCompras.deletedAt))
+      .orderBy(desc(schema.gasoilCompras.fecha), desc(schema.gasoilCompras.createdAt));
+    return rows.map((r) => ({
+      ...(r.compra as any),
+      proveedor: r.proveedor,
+      recibidoPor: r.compra.recibidoPorNombre ?? undefined,
+      totalMonto: r.compra.total ?? undefined,
+    }));
   },
 
   async saveCompraGasoil(compra: Partial<CompraGasoil>): Promise<CompraGasoil> {
-    const config = await this.getConfiguracionGasoil();
-    const galones = Number(compra.galones) || 0;
-    const precioPorGalon = Number(compra.precioPorGalon) || config.precioCostoGalon || config.precioPorGalonDefecto;
-    const total = compra.total !== undefined ? Number(compra.total) : galones * precioPorGalon;
+    const galones = Number(compra.galones);
+    if (!Number.isFinite(galones) || galones <= 0) throw new ValidationError('Los galones comprados deben ser mayores que cero.');
+    const nombreProveedor = (compra.proveedor || '').trim() || 'Distribuidora';
 
-    const [created] = await db
-      .insert(schema.gasoilCompras)
-      .values({
-        id: compra.id || genId('gcom'),
-        fecha: compra.fecha || new Date().toISOString().split('T')[0],
-        proveedor: compra.proveedor || 'Distribuidora',
-        numeroFactura: compra.numeroFactura || '',
-        galones,
-        precioPorGalon,
-        total,
-        recibidoPor: compra.recibidoPor || 'Encargado de Patio',
-        notas: compra.notas || '',
-      })
-      .returning();
+    const creada = await db.transaction(async (tx) => {
+      const [config] = await tx.select().from(schema.gasoilConfig).where(eq(schema.gasoilConfig.id, CONFIG_ID));
+      const precioPorGalon =
+        optNum(compra.precioPorGalon) || config?.precioCostoGalon || config?.precioPorGalonDefecto || 0;
 
-    await this.saveConfiguracionGasoil({
-      nivelActual: Math.min(config.capacidadTanquePrincipal, config.nivelActual + galones),
+      // Proveedor: se busca por nombre (sin distinguir mayúsculas) o se crea.
+      let [proveedor] = await tx
+        .select()
+        .from(schema.proveedores)
+        .where(and(sql`lower(${schema.proveedores.nombre}) = lower(${nombreProveedor})`, isNull(schema.proveedores.deletedAt)));
+      if (!proveedor) {
+        [proveedor] = await tx
+          .insert(schema.proveedores)
+          .values({ id: genId('prov'), nombre: nombreProveedor })
+          .returning();
+      }
+
+      const [row] = await tx
+        .insert(schema.gasoilCompras)
+        .values({
+          id: compra.id || genId('gcom'),
+          fecha: compra.fecha || hoy(),
+          proveedorId: proveedor.id,
+          numeroFactura: val(compra.numeroFactura?.trim()),
+          galones,
+          precioPorGalon,
+          recibidoPorNombre: val(compra.recibidoPor) ?? 'Encargado de Patio',
+          notas: val(compra.notas),
+        })
+        .returning();
+
+      await ajustarNivel(tx, { delta: galones });
+      return { ...(row as any), proveedor: proveedor.nombre, recibidoPor: row.recibidoPorNombre, totalMonto: row.total };
     });
-
-    return created as unknown as CompraGasoil;
+    return creada as CompraGasoil;
   },
 
   async deleteCompraGasoil(id: string): Promise<boolean> {
-    const [item] = await db.select().from(schema.gasoilCompras).where(eq(schema.gasoilCompras.id, id));
-    if (item) {
-      const config = await this.getConfiguracionGasoil();
-      await this.saveConfiguracionGasoil({ nivelActual: Math.max(0, config.nivelActual - Number(item.galones)) });
-    }
-    await db.delete(schema.gasoilCompras).where(eq(schema.gasoilCompras.id, id));
+    await db.transaction(async (tx) => {
+      const [item] = await tx
+        .update(schema.gasoilCompras)
+        .set({ deletedAt: new Date() })
+        .where(and(eq(schema.gasoilCompras.id, id), isNull(schema.gasoilCompras.deletedAt)))
+        .returning();
+      if (item) await ajustarNivel(tx, { delta: -Number(item.galones) });
+    });
     return true;
   },
 
   async getDespachosGasoil(): Promise<DespachoGasoil[]> {
-    return (await db
+    const rows = await db
       .select()
       .from(schema.gasoilDespachos)
-      .orderBy(sql`${schema.gasoilDespachos.fecha} DESC`)) as unknown as DespachoGasoil[];
+      .where(isNull(schema.gasoilDespachos.deletedAt))
+      .orderBy(desc(schema.gasoilDespachos.fecha), desc(schema.gasoilDespachos.createdAt));
+    return rows.map(mapDespacho);
   },
 
   async saveDespachoGasoil(despacho: Partial<DespachoGasoil>): Promise<DespachoGasoil> {
-    const galones = Number(despacho.galones) || 0;
+    const galones = Number(despacho.galones);
+    if (!Number.isFinite(galones) || galones <= 0) throw new ValidationError('Los galones despachados deben ser mayores que cero.');
+    const equipoId = requerido(opt(despacho.equipoId), 'Seleccione el equipo al que se despacha gasoil.');
+    const equipo = await buscarActivo(schema.equipos, equipoId);
+    if (!equipo) throw new ValidationError('El equipo seleccionado no existe o fue eliminado.');
+    const empleadoId = val(despacho.empleadoId);
+    const empleado = empleadoId ? await buscarActivo(schema.empleados, empleadoId) : null;
+    if (empleadoId && !empleado) throw new ValidationError('El empleado seleccionado no existe o fue eliminado.');
 
-    const [created] = await db
-      .insert(schema.gasoilDespachos)
-      .values({
-        id: despacho.id || genId('gdes'),
-        fecha: despacho.fecha || new Date().toISOString().split('T')[0],
-        hora: despacho.hora || new Date().toTimeString().substring(0, 5),
-        equipoId: despacho.equipoId || null,
-        equipoFicha: despacho.equipoFicha || 'Equipo',
-        empleadoId: despacho.empleadoId || null,
-        empleadoNombre: despacho.empleadoNombre || '',
-        galones,
-        horometroKm: Number(despacho.horometroKm) || 0,
-        conduceId: despacho.conduceId || null,
-        notas: despacho.notas || '',
-      })
-      .returning();
-
-    const config = await this.getConfiguracionGasoil();
-    await this.saveConfiguracionGasoil({ nivelActual: Math.max(0, config.nivelActual - galones) });
-
-    return created as unknown as DespachoGasoil;
+    const creado = await db.transaction(async (tx) => {
+      // Se bloquea el tanque antes de insertar: dos despachos simultáneos se ejecutan en orden.
+      await ajustarNivel(tx, { delta: -galones }, true);
+      const [row] = await tx
+        .insert(schema.gasoilDespachos)
+        .values({
+          id: despacho.id || genId('gdes'),
+          fecha: despacho.fecha || hoy(),
+          hora: despacho.hora || horaActual(),
+          equipoId,
+          empleadoId,
+          conduceId: val(despacho.conduceId),
+          equipoFicha: equipo.ficha,
+          empleadoNombre: empleado?.nombre ?? val(despacho.empleadoNombre),
+          galones,
+          horometroKm: optNum(despacho.horometroKm) ?? null,
+          notas: val(despacho.notas),
+        })
+        .returning();
+      return row;
+    });
+    return mapDespacho(creado);
   },
 
   async deleteDespachoGasoil(id: string): Promise<boolean> {
-    const [item] = await db.select().from(schema.gasoilDespachos).where(eq(schema.gasoilDespachos.id, id));
-    if (item) {
-      const config = await this.getConfiguracionGasoil();
-      await this.saveConfiguracionGasoil({
-        nivelActual: Math.min(config.capacidadTanquePrincipal, config.nivelActual + Number(item.galones)),
-      });
-    }
-    await db.delete(schema.gasoilDespachos).where(eq(schema.gasoilDespachos.id, id));
+    await db.transaction(async (tx) => {
+      const [item] = await tx
+        .update(schema.gasoilDespachos)
+        .set({ deletedAt: new Date() })
+        .where(and(eq(schema.gasoilDespachos.id, id), isNull(schema.gasoilDespachos.deletedAt)))
+        .returning();
+      if (item) await ajustarNivel(tx, { delta: Number(item.galones) });
+    });
     return true;
   },
 
   async getConteosGasoil(): Promise<ConteoGasoil[]> {
-    return (await db
+    const rows = await db
       .select()
       .from(schema.gasoilConteos)
-      .orderBy(sql`${schema.gasoilConteos.fecha} DESC`)) as unknown as ConteoGasoil[];
+      .where(isNull(schema.gasoilConteos.deletedAt))
+      .orderBy(desc(schema.gasoilConteos.fecha), desc(schema.gasoilConteos.createdAt));
+    return rows.map(mapConteo);
   },
 
   async saveConteoGasoil(conteo: Partial<ConteoGasoil>): Promise<ConteoGasoil> {
-    const config = await this.getConfiguracionGasoil();
-    const galonesMedidos = Number(conteo.galonesMedidos) || 0;
-    const galonesSistema = Number(conteo.galonesSistema) || config.nivelActual;
-    const diferencia = galonesMedidos - galonesSistema;
+    const galonesMedidos = Number(conteo.galonesMedidos);
+    if (!Number.isFinite(galonesMedidos) || galonesMedidos < 0) throw new ValidationError('Indique los galones medidos.');
 
-    const [created] = await db
-      .insert(schema.gasoilConteos)
-      .values({
-        id: conteo.id || genId('gcnt'),
-        fecha: conteo.fecha || new Date().toISOString().split('T')[0],
-        hora: conteo.hora || new Date().toTimeString().substring(0, 5),
-        galonesMedidos,
-        galonesSistema,
-        diferencia,
-        responsable: conteo.responsable || 'Supervisor',
-        observacion: conteo.observacion || '',
-      })
-      .returning();
-
-    // Ajusta el nivel del tanque a la medición física real (fuente de verdad tras el conteo).
-    await this.saveConfiguracionGasoil({ nivelActual: galonesMedidos });
-
-    return created as unknown as ConteoGasoil;
+    const creado = await db.transaction(async (tx) => {
+      // Bloquea el tanque, toma el nivel del sistema y lo fija a la medición física (fuente de verdad).
+      const nivelSistema = await ajustarNivel(tx, { fijar: galonesMedidos });
+      const galonesSistema = optNum(conteo.galonesSistema) ?? nivelSistema ?? 0;
+      const [row] = await tx
+        .insert(schema.gasoilConteos)
+        .values({
+          id: conteo.id || genId('gcnt'),
+          fecha: conteo.fecha || hoy(),
+          hora: conteo.hora || horaActual(),
+          galonesMedidos,
+          galonesSistema,
+          responsableNombre: opt(conteo.responsable?.trim()) ?? 'Supervisor',
+          observacion: val(conteo.observacion ?? conteo.notas),
+        })
+        .returning();
+      return row;
+    });
+    return mapConteo(creado);
   },
 
   async deleteConteoGasoil(id: string): Promise<boolean> {
-    await db.delete(schema.gasoilConteos).where(eq(schema.gasoilConteos.id, id));
+    await db.update(schema.gasoilConteos).set({ deletedAt: new Date() }).where(eq(schema.gasoilConteos.id, id));
     return true;
   },
 
@@ -661,6 +945,9 @@ export const DatabaseRepository = {
   },
 
   async truncateAll(): Promise<void> {
-    await db.execute(sql`TRUNCATE TABLE gasoil_despachos, gasoil_compras, gasoil_conteos, conduces, precios_cliente, equipos, empleados, servicios, minas, clientes, gasoil_config RESTART IDENTITY CASCADE`);
+    await db.execute(
+      sql`TRUNCATE TABLE gasoil_despachos, gasoil_compras, gasoil_conteos, conduces, precios_cliente, equipos, empleados, servicios, minas, clientes, proveedores, gasoil_config RESTART IDENTITY CASCADE`,
+    );
+    await db.execute(sql`ALTER SEQUENCE conduce_numero_seq RESTART WITH 1`);
   },
 };

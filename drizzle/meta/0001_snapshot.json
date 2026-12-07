@@ -1,0 +1,2115 @@
+{
+  "id": "b4d9e09a-0167-406e-a621-3b3915576f71",
+  "prevId": "e846fcab-beac-46a3-b8f9-ec9af9c61ab0",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.clientes": {
+      "name": "clientes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "nombre": {
+          "name": "nombre",
+          "type": "varchar(150)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rnc": {
+          "name": "rnc",
+          "type": "varchar(11)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "telefono": {
+          "name": "telefono",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "email": {
+          "name": "email",
+          "type": "varchar(254)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "direccion": {
+          "name": "direccion",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "contacto": {
+          "name": "contacto",
+          "type": "varchar(120)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "estado": {
+          "name": "estado",
+          "type": "estado_registro",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'Activo'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "ux_clientes_rnc": {
+          "name": "ux_clientes_rnc",
+          "columns": [
+            {
+              "expression": "rnc",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "deleted_at IS NULL",
+          "concurrently": false
+        },
+        "ix_clientes_nombre": {
+          "name": "ix_clientes_nombre",
+          "columns": [
+            {
+              "expression": "lower(\"nombre\")",
+              "isExpression": true,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ck_clientes_nombre": {
+          "name": "ck_clientes_nombre",
+          "value": "btrim(\"clientes\".\"nombre\") <> ''"
+        },
+        "ck_clientes_rnc": {
+          "name": "ck_clientes_rnc",
+          "value": "\"clientes\".\"rnc\" ~ '^[0-9]{9}$|^[0-9]{11}$'"
+        },
+        "ck_clientes_email": {
+          "name": "ck_clientes_email",
+          "value": "\"clientes\".\"email\" IS NULL OR \"clientes\".\"email\" ~* '^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.conduces": {
+      "name": "conduces",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "numero_conduce": {
+          "name": "numero_conduce",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "('CON-' || to_char(now() AT TIME ZONE 'America/Santo_Domingo', 'YYYY') || '-' || lpad(nextval('conduce_numero_seq')::text, 6, '0'))"
+        },
+        "tipo_conduce": {
+          "name": "tipo_conduce",
+          "type": "tipo_conduce",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'MATERIAL'"
+        },
+        "fecha": {
+          "name": "fecha",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "hora": {
+          "name": "hora",
+          "type": "time",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cliente_id": {
+          "name": "cliente_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "servicio_id": {
+          "name": "servicio_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "chofer_id": {
+          "name": "chofer_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "equipo_id": {
+          "name": "equipo_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bomba_id": {
+          "name": "bomba_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mina_id": {
+          "name": "mina_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cliente_nombre": {
+          "name": "cliente_nombre",
+          "type": "varchar(150)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cliente_rnc": {
+          "name": "cliente_rnc",
+          "type": "varchar(11)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "servicio_descripcion": {
+          "name": "servicio_descripcion",
+          "type": "varchar(200)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "chofer_nombre": {
+          "name": "chofer_nombre",
+          "type": "varchar(150)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "equipo_ficha": {
+          "name": "equipo_ficha",
+          "type": "varchar(80)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bomba_ficha": {
+          "name": "bomba_ficha",
+          "type": "varchar(80)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mina_nombre": {
+          "name": "mina_nombre",
+          "type": "varchar(120)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "placa": {
+          "name": "placa",
+          "type": "varchar(10)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "obra": {
+          "name": "obra",
+          "type": "varchar(200)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cantidad": {
+          "name": "cantidad",
+          "type": "numeric(12, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unidad_medida": {
+          "name": "unidad_medida",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "precio_unitario": {
+          "name": "precio_unitario",
+          "type": "numeric(14, 2)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "total_monto": {
+          "name": "total_monto",
+          "type": "numeric(16, 2)",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": {
+            "type": "stored",
+            "as": "round(cantidad * precio_unitario, 2)"
+          }
+        },
+        "turno_horario": {
+          "name": "turno_horario",
+          "type": "turno",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "hora_inicio": {
+          "name": "hora_inicio",
+          "type": "time",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "hora_fin": {
+          "name": "hora_fin",
+          "type": "time",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "horas_trabajadas": {
+          "name": "horas_trabajadas",
+          "type": "numeric(6, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "horometro_inicial": {
+          "name": "horometro_inicial",
+          "type": "numeric(12, 1)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "horometro_final": {
+          "name": "horometro_final",
+          "type": "numeric(12, 1)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "viajes": {
+          "name": "viajes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "capacidad_camion": {
+          "name": "capacidad_camion",
+          "type": "numeric(8, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sellado": {
+          "name": "sellado",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "estado_facturacion": {
+          "name": "estado_facturacion",
+          "type": "estado_factura",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'Pendiente'"
+        },
+        "numero_factura": {
+          "name": "numero_factura",
+          "type": "varchar(30)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fecha_facturacion": {
+          "name": "fecha_facturacion",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "comentarios": {
+          "name": "comentarios",
+          "type": "varchar(1000)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "ux_conduces_numero": {
+          "name": "ux_conduces_numero",
+          "columns": [
+            {
+              "expression": "numero_conduce",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "ix_conduces_fecha": {
+          "name": "ix_conduces_fecha",
+          "columns": [
+            {
+              "expression": "fecha",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "deleted_at IS NULL",
+          "concurrently": false
+        },
+        "ix_conduces_cliente_fecha": {
+          "name": "ix_conduces_cliente_fecha",
+          "columns": [
+            {
+              "expression": "cliente_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "fecha",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "deleted_at IS NULL",
+          "concurrently": false
+        },
+        "ix_conduces_chofer_fecha": {
+          "name": "ix_conduces_chofer_fecha",
+          "columns": [
+            {
+              "expression": "chofer_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "fecha",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "deleted_at IS NULL",
+          "concurrently": false
+        },
+        "ix_conduces_equipo_fecha": {
+          "name": "ix_conduces_equipo_fecha",
+          "columns": [
+            {
+              "expression": "equipo_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "fecha",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "deleted_at IS NULL",
+          "concurrently": false
+        },
+        "ix_conduces_bomba": {
+          "name": "ix_conduces_bomba",
+          "columns": [
+            {
+              "expression": "bomba_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "ix_conduces_mina": {
+          "name": "ix_conduces_mina",
+          "columns": [
+            {
+              "expression": "mina_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "ix_conduces_servicio": {
+          "name": "ix_conduces_servicio",
+          "columns": [
+            {
+              "expression": "servicio_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "ix_conduces_facturacion": {
+          "name": "ix_conduces_facturacion",
+          "columns": [
+            {
+              "expression": "estado_facturacion",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "fecha",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "deleted_at IS NULL",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "conduces_cliente_id_clientes_id_fk": {
+          "name": "conduces_cliente_id_clientes_id_fk",
+          "tableFrom": "conduces",
+          "columnsFrom": [
+            "cliente_id"
+          ],
+          "tableTo": "clientes",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "conduces_servicio_id_servicios_id_fk": {
+          "name": "conduces_servicio_id_servicios_id_fk",
+          "tableFrom": "conduces",
+          "columnsFrom": [
+            "servicio_id"
+          ],
+          "tableTo": "servicios",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "conduces_chofer_id_empleados_id_fk": {
+          "name": "conduces_chofer_id_empleados_id_fk",
+          "tableFrom": "conduces",
+          "columnsFrom": [
+            "chofer_id"
+          ],
+          "tableTo": "empleados",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "conduces_equipo_id_equipos_id_fk": {
+          "name": "conduces_equipo_id_equipos_id_fk",
+          "tableFrom": "conduces",
+          "columnsFrom": [
+            "equipo_id"
+          ],
+          "tableTo": "equipos",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "conduces_bomba_id_equipos_id_fk": {
+          "name": "conduces_bomba_id_equipos_id_fk",
+          "tableFrom": "conduces",
+          "columnsFrom": [
+            "bomba_id"
+          ],
+          "tableTo": "equipos",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "conduces_mina_id_minas_id_fk": {
+          "name": "conduces_mina_id_minas_id_fk",
+          "tableFrom": "conduces",
+          "columnsFrom": [
+            "mina_id"
+          ],
+          "tableTo": "minas",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ck_conduces_obra": {
+          "name": "ck_conduces_obra",
+          "value": "btrim(\"conduces\".\"obra\") <> ''"
+        },
+        "ck_conduces_cantidad": {
+          "name": "ck_conduces_cantidad",
+          "value": "\"conduces\".\"cantidad\" > 0"
+        },
+        "ck_conduces_precio": {
+          "name": "ck_conduces_precio",
+          "value": "\"conduces\".\"precio_unitario\" >= 0"
+        },
+        "ck_conduces_no_negativos": {
+          "name": "ck_conduces_no_negativos",
+          "value": "coalesce(\"conduces\".\"horas_trabajadas\", 0) >= 0 AND coalesce(\"conduces\".\"horometro_inicial\", 0) >= 0\n          AND coalesce(\"conduces\".\"viajes\", 0) >= 0 AND coalesce(\"conduces\".\"capacidad_camion\", 0) >= 0"
+        },
+        "ck_horometro": {
+          "name": "ck_horometro",
+          "value": "\"conduces\".\"horometro_final\" IS NULL OR \"conduces\".\"horometro_inicial\" IS NULL OR \"conduces\".\"horometro_final\" >= \"conduces\".\"horometro_inicial\""
+        },
+        "ck_facturado": {
+          "name": "ck_facturado",
+          "value": "\"conduces\".\"estado_facturacion\" <> 'Facturado' OR (\"conduces\".\"numero_factura\" IS NOT NULL AND \"conduces\".\"fecha_facturacion\" IS NOT NULL)"
+        },
+        "ck_fecha_fact": {
+          "name": "ck_fecha_fact",
+          "value": "\"conduces\".\"fecha_facturacion\" IS NULL OR \"conduces\".\"fecha_facturacion\" >= \"conduces\".\"fecha\""
+        },
+        "ck_equipo_tipo": {
+          "name": "ck_equipo_tipo",
+          "value": "\"conduces\".\"tipo_conduce\" <> 'EQUIPO' OR \"conduces\".\"equipo_id\" IS NOT NULL"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.empleados": {
+      "name": "empleados",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "codigo": {
+          "name": "codigo",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nombre": {
+          "name": "nombre",
+          "type": "varchar(150)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cedula": {
+          "name": "cedula",
+          "type": "char(11)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "telefono": {
+          "name": "telefono",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cargo": {
+          "name": "cargo",
+          "type": "varchar(60)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "salario_base": {
+          "name": "salario_base",
+          "type": "numeric(14, 2)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "pago_por_viaje": {
+          "name": "pago_por_viaje",
+          "type": "numeric(14, 2)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "pago_por_metro": {
+          "name": "pago_por_metro",
+          "type": "numeric(14, 2)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "pago_por_hora": {
+          "name": "pago_por_hora",
+          "type": "numeric(14, 2)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "estado": {
+          "name": "estado",
+          "type": "estado_registro",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'Activo'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "ux_empleados_codigo": {
+          "name": "ux_empleados_codigo",
+          "columns": [
+            {
+              "expression": "codigo",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "deleted_at IS NULL",
+          "concurrently": false
+        },
+        "ux_empleados_cedula": {
+          "name": "ux_empleados_cedula",
+          "columns": [
+            {
+              "expression": "cedula",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "cedula IS NOT NULL AND deleted_at IS NULL",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ck_empleados_nombre": {
+          "name": "ck_empleados_nombre",
+          "value": "btrim(\"empleados\".\"nombre\") <> ''"
+        },
+        "ck_empleados_cedula": {
+          "name": "ck_empleados_cedula",
+          "value": "\"empleados\".\"cedula\" IS NULL OR \"empleados\".\"cedula\" ~ '^[0-9]{11}$'"
+        },
+        "ck_empleados_pagos": {
+          "name": "ck_empleados_pagos",
+          "value": "\"empleados\".\"salario_base\" >= 0 AND \"empleados\".\"pago_por_viaje\" >= 0 AND \"empleados\".\"pago_por_metro\" >= 0 AND \"empleados\".\"pago_por_hora\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.equipos": {
+      "name": "equipos",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "codigo": {
+          "name": "codigo",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ficha": {
+          "name": "ficha",
+          "type": "varchar(80)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tipo": {
+          "name": "tipo",
+          "type": "varchar(60)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "marca": {
+          "name": "marca",
+          "type": "varchar(60)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "modelo": {
+          "name": "modelo",
+          "type": "varchar(60)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "placa": {
+          "name": "placa",
+          "type": "varchar(10)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ano": {
+          "name": "ano",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "capacidad_m3": {
+          "name": "capacidad_m3",
+          "type": "numeric(8, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "consumo_promedio_gasoil": {
+          "name": "consumo_promedio_gasoil",
+          "type": "numeric(8, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ultimo_horometro": {
+          "name": "ultimo_horometro",
+          "type": "numeric(12, 1)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ultimo_odometro": {
+          "name": "ultimo_odometro",
+          "type": "numeric(12, 1)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "estado": {
+          "name": "estado",
+          "type": "estado_equipo",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'Operativo'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "ux_equipos_codigo": {
+          "name": "ux_equipos_codigo",
+          "columns": [
+            {
+              "expression": "codigo",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "deleted_at IS NULL",
+          "concurrently": false
+        },
+        "ux_equipos_ficha": {
+          "name": "ux_equipos_ficha",
+          "columns": [
+            {
+              "expression": "ficha",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "deleted_at IS NULL",
+          "concurrently": false
+        },
+        "ux_equipos_placa": {
+          "name": "ux_equipos_placa",
+          "columns": [
+            {
+              "expression": "placa",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "placa IS NOT NULL AND deleted_at IS NULL",
+          "concurrently": false
+        },
+        "ix_equipos_tipo_estado": {
+          "name": "ix_equipos_tipo_estado",
+          "columns": [
+            {
+              "expression": "tipo",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "estado",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "deleted_at IS NULL",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ck_equipos_ano": {
+          "name": "ck_equipos_ano",
+          "value": "\"equipos\".\"ano\" IS NULL OR \"equipos\".\"ano\" BETWEEN 1950 AND 2100"
+        },
+        "ck_equipos_no_negativos": {
+          "name": "ck_equipos_no_negativos",
+          "value": "coalesce(\"equipos\".\"capacidad_m3\", 0) >= 0 AND coalesce(\"equipos\".\"consumo_promedio_gasoil\", 0) >= 0\n          AND coalesce(\"equipos\".\"ultimo_horometro\", 0) >= 0 AND coalesce(\"equipos\".\"ultimo_odometro\", 0) >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.gasoil_compras": {
+      "name": "gasoil_compras",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "fecha": {
+          "name": "fecha",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "proveedor_id": {
+          "name": "proveedor_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "numero_factura": {
+          "name": "numero_factura",
+          "type": "varchar(30)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "galones": {
+          "name": "galones",
+          "type": "numeric(12, 3)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "precio_por_galon": {
+          "name": "precio_por_galon",
+          "type": "numeric(10, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "total": {
+          "name": "total",
+          "type": "numeric(16, 2)",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": {
+            "type": "stored",
+            "as": "round(galones * precio_por_galon, 2)"
+          }
+        },
+        "recibido_por_id": {
+          "name": "recibido_por_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recibido_por_nombre": {
+          "name": "recibido_por_nombre",
+          "type": "varchar(150)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notas": {
+          "name": "notas",
+          "type": "varchar(500)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "ux_gcompras_factura": {
+          "name": "ux_gcompras_factura",
+          "columns": [
+            {
+              "expression": "proveedor_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "numero_factura",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "numero_factura IS NOT NULL AND deleted_at IS NULL",
+          "concurrently": false
+        },
+        "ix_gcompras_fecha": {
+          "name": "ix_gcompras_fecha",
+          "columns": [
+            {
+              "expression": "fecha",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "deleted_at IS NULL",
+          "concurrently": false
+        },
+        "ix_gcompras_proveedor": {
+          "name": "ix_gcompras_proveedor",
+          "columns": [
+            {
+              "expression": "proveedor_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "ix_gcompras_recibido": {
+          "name": "ix_gcompras_recibido",
+          "columns": [
+            {
+              "expression": "recibido_por_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "gasoil_compras_proveedor_id_proveedores_id_fk": {
+          "name": "gasoil_compras_proveedor_id_proveedores_id_fk",
+          "tableFrom": "gasoil_compras",
+          "columnsFrom": [
+            "proveedor_id"
+          ],
+          "tableTo": "proveedores",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "gasoil_compras_recibido_por_id_empleados_id_fk": {
+          "name": "gasoil_compras_recibido_por_id_empleados_id_fk",
+          "tableFrom": "gasoil_compras",
+          "columnsFrom": [
+            "recibido_por_id"
+          ],
+          "tableTo": "empleados",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ck_gcompras_galones": {
+          "name": "ck_gcompras_galones",
+          "value": "\"gasoil_compras\".\"galones\" > 0"
+        },
+        "ck_gcompras_precio": {
+          "name": "ck_gcompras_precio",
+          "value": "\"gasoil_compras\".\"precio_por_galon\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.gasoil_config": {
+      "name": "gasoil_config",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "'main_tank'"
+        },
+        "capacidad_tanque_principal": {
+          "name": "capacidad_tanque_principal",
+          "type": "numeric(12, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nivel_actual": {
+          "name": "nivel_actual",
+          "type": "numeric(12, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "alerta_nivel_minimo": {
+          "name": "alerta_nivel_minimo",
+          "type": "numeric(12, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "precio_por_galon_defecto": {
+          "name": "precio_por_galon_defecto",
+          "type": "numeric(10, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "precio_costo_galon": {
+          "name": "precio_costo_galon",
+          "type": "numeric(10, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ck_gasoil_config_unica": {
+          "name": "ck_gasoil_config_unica",
+          "value": "\"gasoil_config\".\"id\" = 'main_tank'"
+        },
+        "ck_gasoil_capacidad": {
+          "name": "ck_gasoil_capacidad",
+          "value": "\"gasoil_config\".\"capacidad_tanque_principal\" > 0"
+        },
+        "ck_gasoil_no_negativos": {
+          "name": "ck_gasoil_no_negativos",
+          "value": "\"gasoil_config\".\"nivel_actual\" >= 0 AND \"gasoil_config\".\"alerta_nivel_minimo\" >= 0 AND \"gasoil_config\".\"precio_por_galon_defecto\" >= 0\n          AND coalesce(\"gasoil_config\".\"precio_costo_galon\", 0) >= 0"
+        },
+        "ck_nivel_capacidad": {
+          "name": "ck_nivel_capacidad",
+          "value": "\"gasoil_config\".\"nivel_actual\" <= \"gasoil_config\".\"capacidad_tanque_principal\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.gasoil_conteos": {
+      "name": "gasoil_conteos",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "fecha": {
+          "name": "fecha",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "hora": {
+          "name": "hora",
+          "type": "time",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "galones_medidos": {
+          "name": "galones_medidos",
+          "type": "numeric(12, 3)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "galones_sistema": {
+          "name": "galones_sistema",
+          "type": "numeric(12, 3)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "diferencia": {
+          "name": "diferencia",
+          "type": "numeric(12, 3)",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": {
+            "type": "stored",
+            "as": "galones_medidos - galones_sistema"
+          }
+        },
+        "responsable_id": {
+          "name": "responsable_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "responsable_nombre": {
+          "name": "responsable_nombre",
+          "type": "varchar(150)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "observacion": {
+          "name": "observacion",
+          "type": "varchar(500)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "ix_gconteos_fecha": {
+          "name": "ix_gconteos_fecha",
+          "columns": [
+            {
+              "expression": "fecha",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "deleted_at IS NULL",
+          "concurrently": false
+        },
+        "ix_gconteos_responsable": {
+          "name": "ix_gconteos_responsable",
+          "columns": [
+            {
+              "expression": "responsable_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "gasoil_conteos_responsable_id_empleados_id_fk": {
+          "name": "gasoil_conteos_responsable_id_empleados_id_fk",
+          "tableFrom": "gasoil_conteos",
+          "columnsFrom": [
+            "responsable_id"
+          ],
+          "tableTo": "empleados",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ck_gconteos_galones": {
+          "name": "ck_gconteos_galones",
+          "value": "\"gasoil_conteos\".\"galones_medidos\" >= 0 AND \"gasoil_conteos\".\"galones_sistema\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.gasoil_despachos": {
+      "name": "gasoil_despachos",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "fecha": {
+          "name": "fecha",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "hora": {
+          "name": "hora",
+          "type": "time",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "equipo_id": {
+          "name": "equipo_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "empleado_id": {
+          "name": "empleado_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "conduce_id": {
+          "name": "conduce_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "equipo_ficha": {
+          "name": "equipo_ficha",
+          "type": "varchar(80)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "empleado_nombre": {
+          "name": "empleado_nombre",
+          "type": "varchar(150)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "galones": {
+          "name": "galones",
+          "type": "numeric(12, 3)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "horometro_km": {
+          "name": "horometro_km",
+          "type": "numeric(12, 1)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notas": {
+          "name": "notas",
+          "type": "varchar(500)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "ix_gdesp_fecha": {
+          "name": "ix_gdesp_fecha",
+          "columns": [
+            {
+              "expression": "fecha",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "deleted_at IS NULL",
+          "concurrently": false
+        },
+        "ix_gdesp_equipo_fecha": {
+          "name": "ix_gdesp_equipo_fecha",
+          "columns": [
+            {
+              "expression": "equipo_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "fecha",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "deleted_at IS NULL",
+          "concurrently": false
+        },
+        "ix_gdesp_empleado": {
+          "name": "ix_gdesp_empleado",
+          "columns": [
+            {
+              "expression": "empleado_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "ix_gdesp_conduce": {
+          "name": "ix_gdesp_conduce",
+          "columns": [
+            {
+              "expression": "conduce_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "gasoil_despachos_equipo_id_equipos_id_fk": {
+          "name": "gasoil_despachos_equipo_id_equipos_id_fk",
+          "tableFrom": "gasoil_despachos",
+          "columnsFrom": [
+            "equipo_id"
+          ],
+          "tableTo": "equipos",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "gasoil_despachos_empleado_id_empleados_id_fk": {
+          "name": "gasoil_despachos_empleado_id_empleados_id_fk",
+          "tableFrom": "gasoil_despachos",
+          "columnsFrom": [
+            "empleado_id"
+          ],
+          "tableTo": "empleados",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "gasoil_despachos_conduce_id_conduces_id_fk": {
+          "name": "gasoil_despachos_conduce_id_conduces_id_fk",
+          "tableFrom": "gasoil_despachos",
+          "columnsFrom": [
+            "conduce_id"
+          ],
+          "tableTo": "conduces",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ck_gdesp_galones": {
+          "name": "ck_gdesp_galones",
+          "value": "\"gasoil_despachos\".\"galones\" > 0"
+        },
+        "ck_gdesp_horometro": {
+          "name": "ck_gdesp_horometro",
+          "value": "\"gasoil_despachos\".\"horometro_km\" IS NULL OR \"gasoil_despachos\".\"horometro_km\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.minas": {
+      "name": "minas",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "nombre": {
+          "name": "nombre",
+          "type": "varchar(120)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ubicacion": {
+          "name": "ubicacion",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "contacto": {
+          "name": "contacto",
+          "type": "varchar(120)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "telefono": {
+          "name": "telefono",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "estado": {
+          "name": "estado",
+          "type": "estado_registro",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'Activo'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "ux_minas_nombre": {
+          "name": "ux_minas_nombre",
+          "columns": [
+            {
+              "expression": "lower(\"nombre\")",
+              "isExpression": true,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "deleted_at IS NULL",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ck_minas_nombre": {
+          "name": "ck_minas_nombre",
+          "value": "btrim(\"minas\".\"nombre\") <> ''"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.precios_cliente": {
+      "name": "precios_cliente",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "cliente_id": {
+          "name": "cliente_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "servicio_id": {
+          "name": "servicio_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "precio_especial": {
+          "name": "precio_especial",
+          "type": "numeric(14, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "notas": {
+          "name": "notas",
+          "type": "varchar(500)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "ix_precios_servicio": {
+          "name": "ix_precios_servicio",
+          "columns": [
+            {
+              "expression": "servicio_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "precios_cliente_cliente_id_clientes_id_fk": {
+          "name": "precios_cliente_cliente_id_clientes_id_fk",
+          "tableFrom": "precios_cliente",
+          "columnsFrom": [
+            "cliente_id"
+          ],
+          "tableTo": "clientes",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "precios_cliente_servicio_id_servicios_id_fk": {
+          "name": "precios_cliente_servicio_id_servicios_id_fk",
+          "tableFrom": "precios_cliente",
+          "columnsFrom": [
+            "servicio_id"
+          ],
+          "tableTo": "servicios",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ux_precios_cliente_servicio": {
+          "name": "ux_precios_cliente_servicio",
+          "columns": [
+            "cliente_id",
+            "servicio_id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "ck_precios_precio": {
+          "name": "ck_precios_precio",
+          "value": "\"precios_cliente\".\"precio_especial\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.proveedores": {
+      "name": "proveedores",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "nombre": {
+          "name": "nombre",
+          "type": "varchar(150)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rnc": {
+          "name": "rnc",
+          "type": "varchar(11)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "ux_proveedores_nombre": {
+          "name": "ux_proveedores_nombre",
+          "columns": [
+            {
+              "expression": "lower(\"nombre\")",
+              "isExpression": true,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "deleted_at IS NULL",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ck_proveedores_rnc": {
+          "name": "ck_proveedores_rnc",
+          "value": "\"proveedores\".\"rnc\" IS NULL OR \"proveedores\".\"rnc\" ~ '^[0-9]{9}$|^[0-9]{11}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.servicios": {
+      "name": "servicios",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "codigo": {
+          "name": "codigo",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "descripcion": {
+          "name": "descripcion",
+          "type": "varchar(200)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unidad_medida": {
+          "name": "unidad_medida",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "precio_base": {
+          "name": "precio_base",
+          "type": "numeric(14, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "categoria": {
+          "name": "categoria",
+          "type": "varchar(60)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "estado": {
+          "name": "estado",
+          "type": "estado_registro",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'Activo'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "ux_servicios_codigo": {
+          "name": "ux_servicios_codigo",
+          "columns": [
+            {
+              "expression": "codigo",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "deleted_at IS NULL",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ck_servicios_unidad": {
+          "name": "ck_servicios_unidad",
+          "value": "\"servicios\".\"unidad_medida\" IN ('HORA','VIAJE','METRO','m3','tonelada','unidad')"
+        },
+        "ck_servicios_precio": {
+          "name": "ck_servicios_precio",
+          "value": "\"servicios\".\"precio_base\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {
+    "public.estado_equipo": {
+      "name": "estado_equipo",
+      "schema": "public",
+      "values": [
+        "Operativo",
+        "En Mantenimiento",
+        "Fuera de Servicio"
+      ]
+    },
+    "public.estado_factura": {
+      "name": "estado_factura",
+      "schema": "public",
+      "values": [
+        "Pendiente",
+        "Proforma",
+        "Facturado",
+        "Anulado"
+      ]
+    },
+    "public.estado_registro": {
+      "name": "estado_registro",
+      "schema": "public",
+      "values": [
+        "Activo",
+        "Inactivo"
+      ]
+    },
+    "public.tipo_conduce": {
+      "name": "tipo_conduce",
+      "schema": "public",
+      "values": [
+        "EQUIPO",
+        "MATERIAL"
+      ]
+    },
+    "public.turno": {
+      "name": "turno",
+      "schema": "public",
+      "values": [
+        "Mañana",
+        "Tarde",
+        "Noche"
+      ]
+    }
+  },
+  "schemas": {},
+  "views": {},
+  "sequences": {
+    "public.conduce_numero_seq": {
+      "name": "conduce_numero_seq",
+      "increment": "1",
+      "minValue": "1",
+      "maxValue": "9223372036854775807",
+      "startWith": "1",
+      "cache": "1",
+      "cycle": false,
+      "schema": "public"
+    }
+  },
+  "roles": {},
+  "policies": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

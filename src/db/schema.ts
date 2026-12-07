@@ -1,158 +1,392 @@
-import { pgTable, text, timestamp, numeric, boolean, integer } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import {
+  pgTable,
+  pgEnum,
+  pgSequence,
+  text,
+  varchar,
+  char,
+  numeric,
+  boolean,
+  integer,
+  smallint,
+  date,
+  time,
+  timestamp,
+  index,
+  uniqueIndex,
+  unique,
+  check,
+} from 'drizzle-orm/pg-core';
 
-export const clientes = pgTable('clientes', {
-  id: text('id').primaryKey(),
-  nombre: text('nombre').notNull(),
-  rnc: text('rnc').notNull(),
-  telefono: text('telefono'),
-  email: text('email'),
-  direccion: text('direccion'),
-  contacto: text('contacto'),
-  estado: text('estado').default('Activo').notNull(),
-  fechaCreacion: timestamp('fecha_creacion').defaultNow(),
-});
+// ==========================================
+// ENUMS
+// ==========================================
+export const estadoRegistro = pgEnum('estado_registro', ['Activo', 'Inactivo']);
+export const estadoEquipo = pgEnum('estado_equipo', ['Operativo', 'En Mantenimiento', 'Fuera de Servicio']);
+export const tipoConduce = pgEnum('tipo_conduce', ['EQUIPO', 'MATERIAL']);
+export const estadoFactura = pgEnum('estado_factura', ['Pendiente', 'Proforma', 'Facturado', 'Anulado']);
+export const turno = pgEnum('turno', ['Mañana', 'Tarde', 'Noche']);
 
-export const minas = pgTable('minas', {
-  id: text('id').primaryKey(),
-  nombre: text('nombre').notNull(),
-  ubicacion: text('ubicacion'),
-  contacto: text('contacto'),
-  telefono: text('telefono'),
-  estado: text('estado').default('Activo').notNull(),
-});
+export const conduceNumeroSeq = pgSequence('conduce_numero_seq', { startWith: 1, increment: 1 });
 
-export const servicios = pgTable('servicios', {
-  id: text('id').primaryKey(),
-  codigo: text('codigo').notNull(),
-  descripcion: text('descripcion').notNull(),
-  unidadMedida: text('unidad_medida').notNull(),
-  precioBase: numeric('precio_base', { mode: 'number' }).notNull(),
-  categoria: text('categoria'),
-  estado: text('estado').default('Activo').notNull(),
-});
+// Columnas de auditoría comunes
+const tz = { withTimezone: true } as const;
+const auditoria = {
+  createdAt: timestamp('created_at', tz).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', tz).defaultNow().notNull(),
+  deletedAt: timestamp('deleted_at', tz),
+};
+const num = (name: string, precision: number, scale: number) => numeric(name, { precision, scale, mode: 'number' });
+const activo = sql`deleted_at IS NULL`;
 
-export const preciosCliente = pgTable('precios_cliente', {
-  id: text('id').primaryKey(),
-  clienteId: text('cliente_id').notNull(),
-  servicioId: text('servicio_id').notNull(),
-  precioEspecial: numeric('precio_especial', { mode: 'number' }).notNull(),
-  notas: text('notas'),
-});
+// ==========================================
+// MAESTROS
+// ==========================================
+export const clientes = pgTable(
+  'clientes',
+  {
+    id: text('id').primaryKey(),
+    nombre: varchar('nombre', { length: 150 }).notNull(),
+    rnc: varchar('rnc', { length: 11 }).notNull(),
+    telefono: varchar('telefono', { length: 20 }),
+    email: varchar('email', { length: 254 }),
+    direccion: varchar('direccion', { length: 255 }),
+    contacto: varchar('contacto', { length: 120 }),
+    estado: estadoRegistro('estado').default('Activo').notNull(),
+    ...auditoria,
+  },
+  (t) => [
+    check('ck_clientes_nombre', sql`btrim(${t.nombre}) <> ''`),
+    check('ck_clientes_rnc', sql`${t.rnc} ~ '^[0-9]{9}$|^[0-9]{11}$'`),
+    check('ck_clientes_email', sql`${t.email} IS NULL OR ${t.email} ~* '^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'`),
+    uniqueIndex('ux_clientes_rnc').on(t.rnc).where(activo),
+    index('ix_clientes_nombre').on(sql`lower(${t.nombre})`),
+  ],
+);
 
-export const empleados = pgTable('empleados', {
-  id: text('id').primaryKey(),
-  codigo: text('codigo').notNull(),
-  nombre: text('nombre').notNull(),
-  cedula: text('cedula').notNull(),
-  telefono: text('telefono'),
-  cargo: text('cargo').notNull(),
-  salarioBase: numeric('salario_base', { mode: 'number' }).default(0),
-  pagoPorViaje: numeric('pago_por_viaje', { mode: 'number' }).default(0),
-  pagoPorMetro: numeric('pago_por_metro', { mode: 'number' }).default(0),
-  pagoPorHora: numeric('pago_por_hora', { mode: 'number' }).default(0),
-  estado: text('estado').default('Activo').notNull(),
-});
+export const minas = pgTable(
+  'minas',
+  {
+    id: text('id').primaryKey(),
+    nombre: varchar('nombre', { length: 120 }).notNull(),
+    ubicacion: varchar('ubicacion', { length: 255 }),
+    contacto: varchar('contacto', { length: 120 }),
+    telefono: varchar('telefono', { length: 20 }),
+    estado: estadoRegistro('estado').default('Activo').notNull(),
+    ...auditoria,
+  },
+  (t) => [
+    check('ck_minas_nombre', sql`btrim(${t.nombre}) <> ''`),
+    uniqueIndex('ux_minas_nombre').on(sql`lower(${t.nombre})`).where(activo),
+  ],
+);
 
-export const equipos = pgTable('equipos', {
-  id: text('id').primaryKey(),
-  codigo: text('codigo').notNull(),
-  ficha: text('ficha').notNull(),
-  tipo: text('tipo').notNull(),
-  marca: text('marca'),
-  modelo: text('modelo'),
-  placa: text('placa'),
-  ano: integer('ano'),
-  capacidadM3: numeric('capacidad_m3', { mode: 'number' }),
-  estado: text('estado').default('Operativo').notNull(),
-  consumoPromedioGasoil: numeric('consumo_promedio_gasoil', { mode: 'number' }),
-  ultimoHorometro: numeric('ultimo_horometro', { mode: 'number' }),
-  ultimoOdometro: numeric('ultimo_odometro', { mode: 'number' }),
-});
+export const servicios = pgTable(
+  'servicios',
+  {
+    id: text('id').primaryKey(),
+    codigo: varchar('codigo', { length: 20 }).notNull(),
+    descripcion: varchar('descripcion', { length: 200 }).notNull(),
+    unidadMedida: varchar('unidad_medida', { length: 20 }).notNull(),
+    precioBase: num('precio_base', 14, 2).notNull(),
+    categoria: varchar('categoria', { length: 60 }),
+    estado: estadoRegistro('estado').default('Activo').notNull(),
+    ...auditoria,
+  },
+  (t) => [
+    check('ck_servicios_unidad', sql`${t.unidadMedida} IN ('HORA','VIAJE','METRO','m3','tonelada','unidad')`),
+    check('ck_servicios_precio', sql`${t.precioBase} >= 0`),
+    uniqueIndex('ux_servicios_codigo').on(t.codigo).where(activo),
+  ],
+);
 
-export const conduces = pgTable('conduces', {
-  id: text('id').primaryKey(),
-  numeroConduce: text('numero_conduce').notNull(),
-  tipoConduce: text('tipo_conduce').default('MATERIAL').notNull(),
-  fecha: text('fecha').notNull(),
-  hora: text('hora'),
-  clienteId: text('cliente_id').notNull(),
-  clienteNombre: text('cliente_nombre').notNull(),
-  obra: text('obra').notNull(),
-  servicioId: text('servicio_id'),
-  servicioDescripcion: text('servicio_descripcion'),
-  cantidad: numeric('cantidad', { mode: 'number' }).notNull(),
-  unidadMedida: text('unidad_medida').notNull(),
-  precioUnitario: numeric('precio_unitario', { mode: 'number' }).default(0).notNull(),
-  totalMonto: numeric('total_monto', { mode: 'number' }).default(0).notNull(),
-  choferId: text('chofer_id'),
-  choferNombre: text('chofer_nombre'),
-  equipoId: text('equipo_id'),
-  equipoFicha: text('equipo_ficha'),
-  bombaId: text('bomba_id'),
-  bombaFicha: text('bomba_ficha'),
-  minaId: text('mina_id'),
-  minaNombre: text('mina_nombre'),
-  placa: text('placa'),
-  turnoHorario: text('turno_horario'),
-  horaInicio: text('hora_inicio'),
-  horaFin: text('hora_fin'),
-  horasTrabajadas: numeric('horas_trabajadas', { mode: 'number' }),
-  horometroInicial: numeric('horometro_inicial', { mode: 'number' }),
-  horometroFinal: numeric('horometro_final', { mode: 'number' }),
-  viajes: numeric('viajes', { mode: 'number' }),
-  capacidadCamion: numeric('capacidad_camion', { mode: 'number' }),
-  material: text('material'),
-  rnc: text('rnc'),
-  sellado: boolean('sellado').default(true),
-  estadoFacturacion: text('estado_facturacion').default('Pendiente').notNull(),
-  numeroFactura: text('numero_factura'),
-  fechaFacturacion: text('fecha_facturacion'),
-  comentarios: text('comentarios'),
-  creadoEn: timestamp('creado_en').defaultNow(),
-});
+export const preciosCliente = pgTable(
+  'precios_cliente',
+  {
+    id: text('id').primaryKey(),
+    clienteId: text('cliente_id')
+      .notNull()
+      .references(() => clientes.id, { onDelete: 'cascade' }),
+    servicioId: text('servicio_id')
+      .notNull()
+      .references(() => servicios.id, { onDelete: 'cascade' }),
+    precioEspecial: num('precio_especial', 14, 2).notNull(),
+    notas: varchar('notas', { length: 500 }),
+    createdAt: auditoria.createdAt,
+    updatedAt: auditoria.updatedAt,
+  },
+  (t) => [
+    check('ck_precios_precio', sql`${t.precioEspecial} >= 0`),
+    unique('ux_precios_cliente_servicio').on(t.clienteId, t.servicioId),
+    index('ix_precios_servicio').on(t.servicioId),
+  ],
+);
 
-export const gasoilConfig = pgTable('gasoil_config', {
-  id: text('id').primaryKey().default('main_tank'),
-  capacidadTanquePrincipal: numeric('capacidad_tanque_principal', { mode: 'number' }).notNull(),
-  nivelActual: numeric('nivel_actual', { mode: 'number' }).notNull(),
-  alertaNivelMinimo: numeric('alerta_nivel_minimo', { mode: 'number' }).notNull(),
-  precioPorGalonDefecto: numeric('precio_por_galon_defecto', { mode: 'number' }).notNull(),
-  precioCostoGalon: numeric('precio_costo_galon', { mode: 'number' }),
-});
+export const empleados = pgTable(
+  'empleados',
+  {
+    id: text('id').primaryKey(),
+    codigo: varchar('codigo', { length: 20 }).notNull(),
+    nombre: varchar('nombre', { length: 150 }).notNull(),
+    cedula: char('cedula', { length: 11 }),
+    telefono: varchar('telefono', { length: 20 }),
+    cargo: varchar('cargo', { length: 60 }).notNull(),
+    salarioBase: num('salario_base', 14, 2).default(0).notNull(),
+    pagoPorViaje: num('pago_por_viaje', 14, 2).default(0).notNull(),
+    pagoPorMetro: num('pago_por_metro', 14, 2).default(0).notNull(),
+    pagoPorHora: num('pago_por_hora', 14, 2).default(0).notNull(),
+    estado: estadoRegistro('estado').default('Activo').notNull(),
+    ...auditoria,
+  },
+  (t) => [
+    check('ck_empleados_nombre', sql`btrim(${t.nombre}) <> ''`),
+    check('ck_empleados_cedula', sql`${t.cedula} IS NULL OR ${t.cedula} ~ '^[0-9]{11}$'`),
+    check(
+      'ck_empleados_pagos',
+      sql`${t.salarioBase} >= 0 AND ${t.pagoPorViaje} >= 0 AND ${t.pagoPorMetro} >= 0 AND ${t.pagoPorHora} >= 0`,
+    ),
+    uniqueIndex('ux_empleados_codigo').on(t.codigo).where(activo),
+    uniqueIndex('ux_empleados_cedula').on(t.cedula).where(sql`cedula IS NOT NULL AND deleted_at IS NULL`),
+  ],
+);
 
-export const gasoilCompras = pgTable('gasoil_compras', {
-  id: text('id').primaryKey(),
-  fecha: text('fecha').notNull(),
-  proveedor: text('proveedor').notNull(),
-  numeroFactura: text('numero_factura'),
-  galones: numeric('galones', { mode: 'number' }).notNull(),
-  precioPorGalon: numeric('precio_por_galon', { mode: 'number' }).notNull(),
-  total: numeric('total', { mode: 'number' }).notNull(),
-  recibidoPor: text('recibido_por'),
-  notas: text('notas'),
-});
+export const equipos = pgTable(
+  'equipos',
+  {
+    id: text('id').primaryKey(),
+    codigo: varchar('codigo', { length: 20 }).notNull(),
+    ficha: varchar('ficha', { length: 80 }).notNull(),
+    tipo: varchar('tipo', { length: 60 }).notNull(),
+    marca: varchar('marca', { length: 60 }),
+    modelo: varchar('modelo', { length: 60 }),
+    placa: varchar('placa', { length: 10 }),
+    ano: smallint('ano'),
+    capacidadM3: num('capacidad_m3', 8, 2),
+    consumoPromedioGasoil: num('consumo_promedio_gasoil', 8, 2),
+    ultimoHorometro: num('ultimo_horometro', 12, 1),
+    ultimoOdometro: num('ultimo_odometro', 12, 1),
+    estado: estadoEquipo('estado').default('Operativo').notNull(),
+    ...auditoria,
+  },
+  (t) => [
+    check('ck_equipos_ano', sql`${t.ano} IS NULL OR ${t.ano} BETWEEN 1950 AND 2100`),
+    check(
+      'ck_equipos_no_negativos',
+      sql`coalesce(${t.capacidadM3}, 0) >= 0 AND coalesce(${t.consumoPromedioGasoil}, 0) >= 0
+          AND coalesce(${t.ultimoHorometro}, 0) >= 0 AND coalesce(${t.ultimoOdometro}, 0) >= 0`,
+    ),
+    uniqueIndex('ux_equipos_codigo').on(t.codigo).where(activo),
+    uniqueIndex('ux_equipos_ficha').on(t.ficha).where(activo),
+    uniqueIndex('ux_equipos_placa').on(t.placa).where(sql`placa IS NOT NULL AND deleted_at IS NULL`),
+    index('ix_equipos_tipo_estado').on(t.tipo, t.estado).where(activo),
+  ],
+);
 
-export const gasoilDespachos = pgTable('gasoil_despachos', {
-  id: text('id').primaryKey(),
-  fecha: text('fecha').notNull(),
-  hora: text('hora'),
-  equipoId: text('equipo_id'),
-  equipoFicha: text('equipo_ficha').notNull(),
-  empleadoId: text('empleado_id'),
-  empleadoNombre: text('empleado_nombre'),
-  galones: numeric('galones', { mode: 'number' }).notNull(),
-  horometroKm: numeric('horometro_km', { mode: 'number' }),
-  conduceId: text('conduce_id'),
-  notas: text('notas'),
-});
+// ==========================================
+// CONDUCES
+// ==========================================
+export const conduces = pgTable(
+  'conduces',
+  {
+    id: text('id').primaryKey(),
+    numeroConduce: varchar('numero_conduce', { length: 20 })
+      .notNull()
+      .default(
+        sql`('CON-' || to_char(now() AT TIME ZONE 'America/Santo_Domingo', 'YYYY') || '-' || lpad(nextval('conduce_numero_seq')::text, 6, '0'))`,
+      ),
+    tipoConduce: tipoConduce('tipo_conduce').default('MATERIAL').notNull(),
+    fecha: date('fecha', { mode: 'string' }).notNull(),
+    hora: time('hora'),
 
-export const gasoilConteos = pgTable('gasoil_conteos', {
-  id: text('id').primaryKey(),
-  fecha: text('fecha').notNull(),
-  hora: text('hora'),
-  galonesMedidos: numeric('galones_medidos', { mode: 'number' }).notNull(),
-  galonesSistema: numeric('galones_sistema', { mode: 'number' }).notNull(),
-  diferencia: numeric('diferencia', { mode: 'number' }).notNull(),
-  responsable: text('responsable').notNull(),
-  observacion: text('observacion'),
-});
+    clienteId: text('cliente_id')
+      .notNull()
+      .references(() => clientes.id, { onDelete: 'restrict' }),
+    servicioId: text('servicio_id').references(() => servicios.id, { onDelete: 'restrict' }),
+    choferId: text('chofer_id').references(() => empleados.id, { onDelete: 'restrict' }),
+    equipoId: text('equipo_id').references(() => equipos.id, { onDelete: 'restrict' }),
+    bombaId: text('bomba_id').references(() => equipos.id, { onDelete: 'restrict' }),
+    minaId: text('mina_id').references(() => minas.id, { onDelete: 'restrict' }),
+
+    // Foto de los datos al emitir el documento (lo impreso); no es la fuente de verdad.
+    clienteNombre: varchar('cliente_nombre', { length: 150 }).notNull(),
+    clienteRnc: varchar('cliente_rnc', { length: 11 }),
+    servicioDescripcion: varchar('servicio_descripcion', { length: 200 }),
+    choferNombre: varchar('chofer_nombre', { length: 150 }),
+    equipoFicha: varchar('equipo_ficha', { length: 80 }),
+    bombaFicha: varchar('bomba_ficha', { length: 80 }),
+    minaNombre: varchar('mina_nombre', { length: 120 }),
+    placa: varchar('placa', { length: 10 }),
+
+    obra: varchar('obra', { length: 200 }).notNull(),
+    cantidad: num('cantidad', 12, 2).notNull(),
+    unidadMedida: varchar('unidad_medida', { length: 20 }).notNull(),
+    precioUnitario: num('precio_unitario', 14, 2).default(0).notNull(),
+    totalMonto: num('total_monto', 16, 2).generatedAlwaysAs(
+      sql`round(cantidad * precio_unitario, 2)`,
+    ),
+
+    turnoHorario: turno('turno_horario'),
+    horaInicio: time('hora_inicio'),
+    horaFin: time('hora_fin'),
+    horasTrabajadas: num('horas_trabajadas', 6, 2),
+    horometroInicial: num('horometro_inicial', 12, 1),
+    horometroFinal: num('horometro_final', 12, 1),
+    viajes: integer('viajes'),
+    capacidadCamion: num('capacidad_camion', 8, 2),
+
+    sellado: boolean('sellado').default(true).notNull(),
+    estadoFacturacion: estadoFactura('estado_facturacion').default('Pendiente').notNull(),
+    numeroFactura: varchar('numero_factura', { length: 30 }),
+    fechaFacturacion: date('fecha_facturacion', { mode: 'string' }),
+    comentarios: varchar('comentarios', { length: 1000 }),
+    ...auditoria,
+  },
+  (t) => [
+    check('ck_conduces_obra', sql`btrim(${t.obra}) <> ''`),
+    check('ck_conduces_cantidad', sql`${t.cantidad} > 0`),
+    check('ck_conduces_precio', sql`${t.precioUnitario} >= 0`),
+    check(
+      'ck_conduces_no_negativos',
+      sql`coalesce(${t.horasTrabajadas}, 0) >= 0 AND coalesce(${t.horometroInicial}, 0) >= 0
+          AND coalesce(${t.viajes}, 0) >= 0 AND coalesce(${t.capacidadCamion}, 0) >= 0`,
+    ),
+    check(
+      'ck_horometro',
+      sql`${t.horometroFinal} IS NULL OR ${t.horometroInicial} IS NULL OR ${t.horometroFinal} >= ${t.horometroInicial}`,
+    ),
+    check(
+      'ck_facturado',
+      sql`${t.estadoFacturacion} <> 'Facturado' OR (${t.numeroFactura} IS NOT NULL AND ${t.fechaFacturacion} IS NOT NULL)`,
+    ),
+    check('ck_fecha_fact', sql`${t.fechaFacturacion} IS NULL OR ${t.fechaFacturacion} >= ${t.fecha}`),
+    check('ck_equipo_tipo', sql`${t.tipoConduce} <> 'EQUIPO' OR ${t.equipoId} IS NOT NULL`),
+    uniqueIndex('ux_conduces_numero').on(t.numeroConduce),
+    index('ix_conduces_fecha').on(t.fecha.desc(), t.createdAt.desc()).where(activo),
+    index('ix_conduces_cliente_fecha').on(t.clienteId, t.fecha).where(activo),
+    index('ix_conduces_chofer_fecha').on(t.choferId, t.fecha).where(activo),
+    index('ix_conduces_equipo_fecha').on(t.equipoId, t.fecha).where(activo),
+    index('ix_conduces_bomba').on(t.bombaId),
+    index('ix_conduces_mina').on(t.minaId),
+    index('ix_conduces_servicio').on(t.servicioId),
+    index('ix_conduces_facturacion').on(t.estadoFacturacion, t.fecha).where(activo),
+  ],
+);
+
+// ==========================================
+// GASOIL
+// ==========================================
+export const gasoilConfig = pgTable(
+  'gasoil_config',
+  {
+    id: text('id').primaryKey().default('main_tank'),
+    capacidadTanquePrincipal: num('capacidad_tanque_principal', 12, 2).notNull(),
+    nivelActual: num('nivel_actual', 12, 2).notNull(),
+    alertaNivelMinimo: num('alerta_nivel_minimo', 12, 2).notNull(),
+    precioPorGalonDefecto: num('precio_por_galon_defecto', 10, 2).notNull(),
+    precioCostoGalon: num('precio_costo_galon', 10, 2),
+    updatedAt: auditoria.updatedAt,
+  },
+  (t) => [
+    check('ck_gasoil_config_unica', sql`${t.id} = 'main_tank'`),
+    check('ck_gasoil_capacidad', sql`${t.capacidadTanquePrincipal} > 0`),
+    check(
+      'ck_gasoil_no_negativos',
+      sql`${t.nivelActual} >= 0 AND ${t.alertaNivelMinimo} >= 0 AND ${t.precioPorGalonDefecto} >= 0
+          AND coalesce(${t.precioCostoGalon}, 0) >= 0`,
+    ),
+    check('ck_nivel_capacidad', sql`${t.nivelActual} <= ${t.capacidadTanquePrincipal}`),
+  ],
+);
+
+export const proveedores = pgTable(
+  'proveedores',
+  {
+    id: text('id').primaryKey(),
+    nombre: varchar('nombre', { length: 150 }).notNull(),
+    rnc: varchar('rnc', { length: 11 }),
+    ...auditoria,
+  },
+  (t) => [
+    check('ck_proveedores_rnc', sql`${t.rnc} IS NULL OR ${t.rnc} ~ '^[0-9]{9}$|^[0-9]{11}$'`),
+    uniqueIndex('ux_proveedores_nombre').on(sql`lower(${t.nombre})`).where(activo),
+  ],
+);
+
+export const gasoilCompras = pgTable(
+  'gasoil_compras',
+  {
+    id: text('id').primaryKey(),
+    fecha: date('fecha', { mode: 'string' }).notNull(),
+    proveedorId: text('proveedor_id')
+      .notNull()
+      .references(() => proveedores.id, { onDelete: 'restrict' }),
+    numeroFactura: varchar('numero_factura', { length: 30 }),
+    galones: num('galones', 12, 3).notNull(),
+    precioPorGalon: num('precio_por_galon', 10, 2).notNull(),
+    total: num('total', 16, 2).generatedAlwaysAs(sql`round(galones * precio_por_galon, 2)`),
+    recibidoPorId: text('recibido_por_id').references(() => empleados.id, { onDelete: 'set null' }),
+    recibidoPorNombre: varchar('recibido_por_nombre', { length: 150 }),
+    notas: varchar('notas', { length: 500 }),
+    ...auditoria,
+  },
+  (t) => [
+    check('ck_gcompras_galones', sql`${t.galones} > 0`),
+    check('ck_gcompras_precio', sql`${t.precioPorGalon} >= 0`),
+    uniqueIndex('ux_gcompras_factura')
+      .on(t.proveedorId, t.numeroFactura)
+      .where(sql`numero_factura IS NOT NULL AND deleted_at IS NULL`),
+    index('ix_gcompras_fecha').on(t.fecha.desc()).where(activo),
+    index('ix_gcompras_proveedor').on(t.proveedorId),
+    index('ix_gcompras_recibido').on(t.recibidoPorId),
+  ],
+);
+
+export const gasoilDespachos = pgTable(
+  'gasoil_despachos',
+  {
+    id: text('id').primaryKey(),
+    fecha: date('fecha', { mode: 'string' }).notNull(),
+    hora: time('hora'),
+    equipoId: text('equipo_id')
+      .notNull()
+      .references(() => equipos.id, { onDelete: 'restrict' }),
+    empleadoId: text('empleado_id').references(() => empleados.id, { onDelete: 'restrict' }),
+    conduceId: text('conduce_id').references(() => conduces.id, { onDelete: 'set null' }),
+    equipoFicha: varchar('equipo_ficha', { length: 80 }).notNull(),
+    empleadoNombre: varchar('empleado_nombre', { length: 150 }),
+    galones: num('galones', 12, 3).notNull(),
+    horometroKm: num('horometro_km', 12, 1),
+    notas: varchar('notas', { length: 500 }),
+    ...auditoria,
+  },
+  (t) => [
+    check('ck_gdesp_galones', sql`${t.galones} > 0`),
+    check('ck_gdesp_horometro', sql`${t.horometroKm} IS NULL OR ${t.horometroKm} >= 0`),
+    index('ix_gdesp_fecha').on(t.fecha.desc()).where(activo),
+    index('ix_gdesp_equipo_fecha').on(t.equipoId, t.fecha).where(activo),
+    index('ix_gdesp_empleado').on(t.empleadoId),
+    index('ix_gdesp_conduce').on(t.conduceId),
+  ],
+);
+
+export const gasoilConteos = pgTable(
+  'gasoil_conteos',
+  {
+    id: text('id').primaryKey(),
+    fecha: date('fecha', { mode: 'string' }).notNull(),
+    hora: time('hora'),
+    galonesMedidos: num('galones_medidos', 12, 3).notNull(),
+    galonesSistema: num('galones_sistema', 12, 3).notNull(),
+    diferencia: num('diferencia', 12, 3).generatedAlwaysAs(sql`galones_medidos - galones_sistema`),
+    responsableId: text('responsable_id').references(() => empleados.id, { onDelete: 'set null' }),
+    responsableNombre: varchar('responsable_nombre', { length: 150 }).notNull(),
+    observacion: varchar('observacion', { length: 500 }),
+    ...auditoria,
+  },
+  (t) => [
+    check('ck_gconteos_galones', sql`${t.galonesMedidos} >= 0 AND ${t.galonesSistema} >= 0`),
+    index('ix_gconteos_fecha').on(t.fecha.desc()).where(activo),
+    index('ix_gconteos_responsable').on(t.responsableId),
+  ],
+);

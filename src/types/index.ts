@@ -136,6 +136,7 @@ export interface CompraGasoil {
   id: string;
   fecha: string;
   proveedor: string;
+  proveedorId?: string;
   numeroFactura?: string;
   galones: number;
   precioPorGalon: number;
@@ -167,6 +168,7 @@ export interface ConteoGasoil {
   galonesSistema: number;
   diferencia: number;
   responsable?: string;
+  responsableId?: string;
   observacion?: string;
   notas?: string;
 }
