@@ -86,6 +86,30 @@ function soloDigitos(v: string | null | undefined): string | null | undefined {
   return d === '' ? null : d;
 }
 
+/** RNC (9 dígitos) o cédula (11 dígitos), con mensaje que dice qué se escribió. */
+function validarRnc(d: string | null | undefined, campo: string): void {
+  if (!d) return;
+  if (d.length !== 9 && d.length !== 11) {
+    throw new ValidationError(
+      `${campo} inválido: debe tener 9 dígitos (RNC) u 11 dígitos (cédula). Escribió ${d.length} dígito${d.length === 1 ? '' : 's'}.`,
+    );
+  }
+}
+
+function validarCedula(d: string | null | undefined): void {
+  if (d && d.length !== 11) {
+    throw new ValidationError(
+      `Cédula inválida: debe tener 11 dígitos (ej. 001-1234567-8). Escribió ${d.length} dígito${d.length === 1 ? '' : 's'}.`,
+    );
+  }
+}
+
+function validarEmail(e: string | null | undefined): void {
+  if (e && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) {
+    throw new ValidationError(`Correo electrónico inválido: "${e}". Ejemplo válido: compras@empresa.com`);
+  }
+}
+
 /** 'HH:MM:SS' -> 'HH:MM' para el frontend. */
 function hhmm(v: string | null | undefined): string | undefined {
   return v ? v.substring(0, 5) : undefined;
@@ -283,6 +307,8 @@ export const DatabaseRepository = {
       contacto: opt(cliente.contacto),
       estado: opt(cliente.estado),
     };
+    validarRnc(datos.rnc, 'RNC/cédula');
+    validarEmail(datos.email);
     if (cliente.id) {
       const [updated] = await db
         .update(schema.clientes)
@@ -484,6 +510,7 @@ export const DatabaseRepository = {
       pagoPorHora: optNum(empleado.pagoPorHora),
       estado: opt(empleado.estado),
     };
+    validarCedula(datos.cedula);
     if (empleado.id) {
       const [updated] = await db
         .update(schema.empleados)
