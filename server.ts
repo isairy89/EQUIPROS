@@ -18,11 +18,42 @@ const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
 async function startServer() {
   const app = express();
+  // Render pone un proxy delante: así req.ip es la IP real del usuario (límite de intentos de login).
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+
+  // Cabeceras de seguridad: bloquean scripts ajenos (XSS), que la página se incruste en otro sitio, etc.
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (isProduction) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+      res.setHeader(
+        'Content-Security-Policy',
+        [
+          "default-src 'self'",
+          "script-src 'self'",
+          "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+          "font-src 'self' https://fonts.gstatic.com data:",
+          "img-src 'self' data: blob:",
+          "connect-src 'self'",
+          "object-src 'none'",
+          "base-uri 'self'",
+          "form-action 'self'",
+          "frame-ancestors 'none'",
+        ].join('; '),
+      );
+    }
+    if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
 
   // La aplicación se sirve en el mismo origen. Solo habilite orígenes adicionales explícitamente.
   app.use(cors({ origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',').map((origin) => origin.trim()) : false, credentials: true }));
-  app.use(express.json({ limit: '20mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '20mb' }));
+  app.use(express.json({ limit: '5mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 
   // El seed solo se permite explícitamente en entornos nuevos; nunca al arrancar producción.
   if (process.env.ALLOW_INITIAL_SEED === 'true') {
@@ -457,6 +488,10 @@ async function startServer() {
     // JSON mal formado en el cuerpo de la petición.
     if (err?.type === 'entity.parse.failed') {
       res.status(400).json({ error: 'Los datos enviados no tienen un formato válido.' });
+      return;
+    }
+    if (err?.type === 'entity.too.large') {
+      res.status(413).json({ error: 'Los datos enviados son demasiado grandes (máximo 5 MB).' });
       return;
     }
     const statusCode = err.status || 500;
