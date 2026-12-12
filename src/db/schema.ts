@@ -95,7 +95,7 @@ export const servicios = pgTable(
     ...auditoria,
   },
   (t) => [
-    check('ck_servicios_unidad', sql`${t.unidadMedida} IN ('HORA','VIAJE','METRO','m3','tonelada','unidad')`),
+    check('ck_servicios_unidad', sql`${t.unidadMedida} IN ('HORA','DIA','VIAJE','METRO','m3','tonelada','unidad')`),
     check('ck_servicios_precio', sql`${t.precioBase} >= 0`),
     uniqueIndex('ux_servicios_codigo').on(t.codigo).where(activo),
   ],

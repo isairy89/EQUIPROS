@@ -1,0 +1,2 @@
+ALTER TABLE "servicios" DROP CONSTRAINT "ck_servicios_unidad";--> statement-breakpoint
+ALTER TABLE "servicios" ADD CONSTRAINT "ck_servicios_unidad" CHECK ("servicios"."unidad_medida" IN ('HORA','DIA','VIAJE','METRO','m3','tonelada','unidad'));

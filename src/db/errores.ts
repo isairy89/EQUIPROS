@@ -14,7 +14,7 @@ const MENSAJES: Record<string, string> = {
   ck_minas_nombre: 'El nombre de la mina no puede estar vacío.',
   ux_minas_nombre: 'Ya existe otra mina con ese nombre.',
   // Servicios
-  ck_servicios_unidad: 'La unidad de medida del servicio no es válida (Hora, Viaje, Metro, m³, Tonelada o Unidad).',
+  ck_servicios_unidad: 'La unidad de medida del servicio no es válida (Hora, Día, Viaje, Metro, m³, Tonelada o Unidad).',
   ck_servicios_precio: 'El precio base no puede ser negativo.',
   ux_servicios_codigo: 'Ya existe otro servicio con ese código.',
   // Precios especiales

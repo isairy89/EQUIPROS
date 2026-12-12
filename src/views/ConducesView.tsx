@@ -101,6 +101,8 @@ export const ConducesView: React.FC<ConducesViewProps> = ({
   const [formHorasTrabajadas, setFormHorasTrabajadas] = useState<string>('');
   const [formHorometroInicial, setFormHorometroInicial] = useState<string>('');
   const [formHorometroFinal, setFormHorometroFinal] = useState<string>('');
+  // Servicios cobrados por DÍA: la cantidad facturada son los días, no las horas.
+  const [formDias, setFormDias] = useState<string>('1');
 
   // Conduce de Materiales / Volteo
   const [formCapacidadCamion, setFormCapacidadCamion] = useState<string>('');
@@ -172,6 +174,7 @@ export const ConducesView: React.FC<ConducesViewProps> = ({
     setFormHorasTrabajadas('');
     setFormHorometroInicial('');
     setFormHorometroFinal('');
+    setFormDias('1');
     setFormCapacidadCamion('');
     setFormViajes('');
     setFormCantidadM3('');
@@ -200,6 +203,7 @@ export const ConducesView: React.FC<ConducesViewProps> = ({
     setFormHorasTrabajadas(conduce.horasTrabajadas ? String(conduce.horasTrabajadas) : String(conduce.cantidad || ''));
     setFormHorometroInicial(conduce.horometroInicial ? String(conduce.horometroInicial) : '');
     setFormHorometroFinal(conduce.horometroFinal ? String(conduce.horometroFinal) : '');
+    setFormDias(conduce.unidadMedida === 'DIA' ? String(conduce.cantidad || 1) : '1');
     setFormCapacidadCamion(conduce.capacidadCamion ? String(conduce.capacidadCamion) : '');
     setFormViajes(conduce.viajes ? String(conduce.viajes) : '');
     setFormCantidadM3(String(conduce.cantidad || ''));
@@ -269,8 +273,18 @@ export const ConducesView: React.FC<ConducesViewProps> = ({
         alert('Seleccione el operador del equipo.');
         return;
       }
-      cantidad = horas;
-      unidadMedida = 'HORA';
+      if (materialUnidad === 'DIA') {
+        const dias = Number(formDias);
+        if (isNaN(dias) || dias <= 0) {
+          alert('Indique la cantidad de días trabajados (mayor a 0, ej. 1 o 0.5).');
+          return;
+        }
+        cantidad = dias;
+        unidadMedida = 'DIA';
+      } else {
+        cantidad = horas;
+        unidadMedida = 'HORA';
+      }
       payloadExtra.turnoHorario = formTurno;
       payloadExtra.horaInicio = formHoraInicio;
       payloadExtra.horaFin = formHoraFin;
@@ -406,7 +420,7 @@ export const ConducesView: React.FC<ConducesViewProps> = ({
 
   const servicioOptions = servicios.filter((s) => {
     const u = (s.unidadMedida || '').toUpperCase();
-    return formTipoConduce === 'EQUIPO' ? u === 'HORA' : u === 'M3' || u === 'VIAJE';
+    return formTipoConduce === 'EQUIPO' ? u === 'HORA' || u === 'DIA' : u === 'M3' || u === 'VIAJE';
   });
 
   return (
@@ -969,8 +983,25 @@ export const ConducesView: React.FC<ConducesViewProps> = ({
                     </div>
                   </div>
 
+                  {materialUnidad === 'DIA' && (
+                    <div>
+                      <label className="text-xs font-semibold text-slate-300 block mb-1">Días Trabajados (a cobrar) *</label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        required
+                        value={formDias}
+                        onChange={(e) => setFormDias(e.target.value)}
+                        className="w-full py-2 px-3 bg-slate-800 border border-slate-700 rounded-xl text-xs text-slate-100 focus:border-amber-500 focus:outline-none font-bold text-right"
+                      />
+                    </div>
+                  )}
+
                   <div>
-                    <label className="text-xs font-semibold text-slate-300 block mb-1">Tarifa por Hora (RD$) *</label>
+                    <label className="text-xs font-semibold text-slate-300 block mb-1">
+                      {materialUnidad === 'DIA' ? 'Tarifa por Día (RD$) *' : 'Tarifa por Hora (RD$) *'}
+                    </label>
                     <input
                       type="number"
                       step="any"
@@ -1059,7 +1090,9 @@ export const ConducesView: React.FC<ConducesViewProps> = ({
                 <span className="text-base font-black text-emerald-400 font-mono">
                   {formatCurrency(
                     (formTipoConduce === 'EQUIPO'
-                      ? Number(formHorasTrabajadas || 0)
+                      ? materialUnidad === 'DIA'
+                        ? Number(formDias || 0)
+                        : Number(formHorasTrabajadas || 0)
                       : materialUnidad === 'M3'
                       ? Number(formCantidadM3 || 0)
                       : Number(formViajes || 0)) * Number(formPrecioUnitario || 0)

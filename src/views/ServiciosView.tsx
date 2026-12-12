@@ -189,7 +189,7 @@ export const ServiciosView: React.FC = () => {
           resetForm();
         }}
         title={editingServicio ? 'Editar Servicio' : 'Nuevo Servicio'}
-        subtitle="Configure el código, unidad de cobro (HORA, VIAJE, METRO) y precio base"
+        subtitle="Configure el código, unidad de cobro (HORA, DÍA, VIAJE, m³) y precio base"
         maxWidth="md"
       >
         <form onSubmit={handleSave} className="space-y-4">
@@ -246,6 +246,7 @@ export const ServiciosView: React.FC = () => {
                 className="w-full py-2 px-3 bg-slate-800 border border-slate-700 rounded-xl text-xs text-slate-100 focus:border-amber-500 focus:outline-none font-bold"
               >
                 <option value="HORA">HORA — para Conduce de Equipos Pesados</option>
+                <option value="DIA">DÍA — para Conduce de Equipos Pesados (alquiler por día)</option>
                 <option value="m3">m³ — para Conduce de Materiales / Volteo</option>
                 <option value="VIAJE">VIAJE — para Conduce de Materiales / Volteo (flete)</option>
               </select>

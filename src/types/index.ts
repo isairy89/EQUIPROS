@@ -24,7 +24,7 @@ export interface Servicio {
   id: string;
   codigo: string;
   descripcion: string;
-  unidadMedida: 'HORA' | 'VIAJE' | 'METRO' | 'm3' | 'tonelada' | 'unidad' | string;
+  unidadMedida: 'HORA' | 'DIA' | 'VIAJE' | 'METRO' | 'm3' | 'tonelada' | 'unidad' | string;
   precioBase: number;
   categoria?: 'Maquinaria Pesada' | 'Transporte / Camiones' | 'Materiales / Mina' | 'Hormigón' | 'Bombeo' | 'Alquiler' | 'Otro' | string;
   estado?: 'Activo' | 'Inactivo';
